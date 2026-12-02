@@ -3,9 +3,9 @@
 import base64
 import io
 import time
-
+ 
 import streamlit as st
-
+ 
 from flags_game.config import (
     ACCENT_COLOR,
     ACCENT_HOVER_COLOR,
@@ -29,7 +29,7 @@ from flags_game.config import (
 from flags_game.graphics import add_symbol, load_flag_image, make_app_icon
 from flags_game.rules_slides import RULES
 from flags_game.session import GameSession
-
+ 
 # sizes in css pixels; images are drawn IMAGE_SCALE times bigger, so they stay sharp on high resolution screens
 FLAG_SIZE = (600, 450)
 GRID_FLAG_SIZE = (104, 78)
@@ -37,9 +37,9 @@ GRID_COLUMNS = 5
 SELECTION_BORDER = 6
 IMAGE_SCALE = 2
 RESULT_COLORS = {"correct": CORRECT_COLOR, "wrong": WRONG_COLOR, "missed": MISSED_COLOR}
-
+ 
 st.set_page_config(page_title="Flags around the world", page_icon=make_app_icon(64), layout="centered")
-
+ 
 # dark theme details that the streamlit theme can't do by itself
 st.markdown(
     f"""
@@ -48,7 +48,7 @@ st.markdown(
     html, body, [class*="st-"], button, h1, h2, h3, p {{ font-family: 'Bahnschrift', 'Barlow', sans-serif; }}
     #MainMenu, header, footer {{ visibility: hidden; }}
     .block-container {{ max-width: 860px; padding-top: 2.5rem; }}
-
+ 
     /* buttons: flat orange with dark text, gray when disabled */
     .stButton button {{
         border: none; border-radius: 0; font-weight: 700; font-size: 1.15rem; padding: 0.6rem 1rem;
@@ -58,7 +58,7 @@ st.markdown(
     .stButton button:hover {{ background: {ACCENT_HOVER_COLOR}; color: {BUTTON_TEXT_COLOR}; }}
     .stButton button:focus, .stButton button:active {{ background: {ACCENT_COLOR}; color: {BUTTON_TEXT_COLOR}; }}
     .stButton button:disabled {{ background: {DISABLED_BG_COLOR}; color: {DISABLED_TEXT_COLOR}; }}
-
+ 
     /* icon buttons (back arrow, < >): no background, light, orange on hover */
     div[class*="st-key-icon-"] .stButton button {{
         background: transparent; color: {TEXT_COLOR}; font-size: 2.2rem; line-height: 1; padding: 0 0.4rem;
@@ -68,7 +68,7 @@ st.markdown(
     div[class*="st-key-icon-"] .stButton button:focus {{ background: transparent; color: {ACCENT_COLOR}; }}
     div[class*="st-key-icon-"] .stButton button:focus:not(:hover) {{ color: {TEXT_COLOR}; }}
     [data-testid="stElementToolbar"] {{ display: none; }}
-
+ 
     /* grid cells: an invisible button covers the whole flag, so clicking the flag selects it */
     div[class*="st-key-cell-"] {{ position: relative; gap: 0; margin-bottom: 10px; }}
     div[class*="st-key-cell-"] div[data-testid="stElementContainer"]:has(.stButton) {{
@@ -77,13 +77,14 @@ st.markdown(
     div[class*="st-key-cell-"] .stButton, div[class*="st-key-cell-"] .stButton button {{ width: 100%; height: 100%; }}
     div[class*="st-key-cell-"] .stButton button {{ opacity: 0; cursor: pointer; }}
     div[class*="st-key-result-"] {{ margin-bottom: 10px; }}
-
+ 
     .center {{ text-align: center; }}
     .game-title {{ text-align: center; font-size: 3.4rem; font-weight: 800; color: {TEXT_COLOR}; margin: 3rem 0 0; }}
     .accent-line {{ width: 160px; height: 4px; background: {ACCENT_COLOR}; margin: 12px auto 40px; }}
     .turn-title {{ text-align: center; font-size: 2.6rem; font-weight: 800; color: {ACCENT_COLOR}; margin-top: 6rem; }}
     .countdown {{ text-align: center; font-size: 6rem; font-weight: 800; color: {TEXT_COLOR}; line-height: 1.2; }}
     .big-flag {{ display: flex; justify-content: center; margin-top: 3rem; }}
+    .big-flag img {{ max-width: 100%; height: auto; }}
     .score-box {{
         display: inline-block; background: {ACCENT_COLOR}; color: {BUTTON_TEXT_COLOR};
         font-size: 2rem; font-weight: 800; padding: 0 24px;
@@ -100,14 +101,33 @@ st.markdown(
     .recap-table td {{ padding: 4px 0; }}
     .recap-table td:last-child {{ text-align: right; font-weight: 700; padding-left: 60px; }}
     .recap-total {{ text-align: center; font-size: 2rem; font-weight: 800; margin: 1.6rem 0 2.2rem; }}
+    /* grid and rules: the columns stay side by side also on narrow screens (streamlit would stack them) */
+    div[class*="st-key-no-wrap"] div[data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; }}
+    div[class*="st-key-no-wrap"] div[data-testid="stColumn"] {{ min-width: 0 !important; }}
+ 
+    /* phones: smaller titles, flags, borders and spaces, so the whole grid fits in the screen */
+    @media (max-width: 640px) {{
+        .block-container {{ padding: 1.2rem 0.6rem 1rem; }}
+        .game-title {{ font-size: 2.3rem; margin-top: 2rem; }}
+        .turn-title {{ font-size: 2rem; margin-top: 4rem; }}
+        .rule-title {{ font-size: 2rem; }}
+        .big-flag {{ margin-top: 4rem; }}
+        div.st-key-no-wrap-grid div[data-testid="stHorizontalBlock"] {{ gap: 0.3rem; }}
+        div.st-key-no-wrap-grid div[data-testid="stVerticalBlock"] {{ gap: 0.3rem; }}
+        div.st-key-no-wrap-grid img {{ border-width: 3px !important; }}
+        div[class*="st-key-cell-"], div[class*="st-key-result-"] {{ margin-bottom: 0; }}
+        .score-box {{ font-size: 1.5rem; }}
+        .score-row {{ height: 2.6rem; }}
+        div[class*="st-key-icon-"] .stButton button p {{ font-size: 2rem; }}
+    }}
     </style>
     """,
     unsafe_allow_html=True,
 )
-
-
+ 
+ 
 # ---------- images ----------
-
+ 
 # an image as an <img> tag with the data inside, so it appears immediately (no separate download)
 def image_html(img, width, border_color=None):
     buffer = io.BytesIO()
@@ -115,17 +135,17 @@ def image_html(img, width, border_color=None):
     data = base64.b64encode(buffer.getvalue()).decode()
     border = f"border: {SELECTION_BORDER}px solid {border_color};" if border_color else ""
     return f'<img src="data:image/png;base64,{data}" style="width: {width}; display: block; {border}">'
-
-
+ 
+ 
 def scaled(size):
     return (size[0] * IMAGE_SCALE, size[1] * IMAGE_SCALE)
-
-
+ 
+ 
 @st.cache_data(show_spinner=False, max_entries=500)
 def big_flag_html(code):
     return image_html(load_flag_image(code, scaled(FLAG_SIZE)), f"{FLAG_SIZE[0]}px")
-
-
+ 
+ 
 # grid flag with its border color and, after checking, the result symbol
 @st.cache_data(show_spinner=False, max_entries=2000)
 def grid_flag_html(code, border_color, symbol=None):
@@ -133,29 +153,29 @@ def grid_flag_html(code, border_color, symbol=None):
     if symbol:
         img = add_symbol(img, symbol, round(img.height * 0.72))
     return image_html(img, "100%", border_color)
-
-
+ 
+ 
 @st.cache_data(show_spinner=False)
 def rule_image(index):
     return RULES[index][2](IMAGE_SCALE)
-
-
+ 
+ 
 # ---------- state ----------
-
+ 
 def go_to(screen):
     st.session_state.screen = screen
-
-
+ 
+ 
 if "screen" not in st.session_state:
     st.session_state.screen = "menu"
     st.session_state.game = GameSession()
     st.session_state.rule_index = 0
-
+ 
 game = st.session_state.game
-
-
+ 
+ 
 # ---------- screens ----------
-
+ 
 def show_menu():
     st.markdown('<div class="game-title">Flags around the world</div><div class="accent-line"></div>', unsafe_allow_html=True)
     _, center, _ = st.columns([1, 1, 1])
@@ -169,41 +189,42 @@ def show_menu():
             st.session_state.rule_index = 0
             go_to("rules")
             st.rerun()
-
-
+ 
+ 
 def show_rules():
     index = st.session_state.rule_index
     title, text, _ = RULES[index]
-
+ 
     with st.container(key="icon-back"):
         if st.button("←", key="rules-back"):
             go_to("menu")
             st.rerun()
-
+ 
     st.markdown(
         f'<div class="rule-step">RULE {index + 1} / {len(RULES)}</div><div class="rule-title">{title}</div>',
         unsafe_allow_html=True,
     )
-    left, middle, right = st.columns([1, 12, 1], vertical_alignment="center")
-    with left:
-        if index > 0:
-            with st.container(key="icon-previous"):
-                if st.button("‹", key="rules-previous"):
-                    st.session_state.rule_index -= 1
-                    st.rerun()
-    with middle:
-        st.image(rule_image(index), width="stretch")
-    with right:
-        if index < len(RULES) - 1:
-            with st.container(key="icon-next"):
-                if st.button("›", key="rules-next"):
-                    st.session_state.rule_index += 1
-                    st.rerun()
-
+    with st.container(key="no-wrap-rules"):
+        left, middle, right = st.columns([1, 12, 1], vertical_alignment="center")
+        with left:
+            if index > 0:
+                with st.container(key="icon-previous"):
+                    if st.button("‹", key="rules-previous"):
+                        st.session_state.rule_index -= 1
+                        st.rerun()
+        with middle:
+            st.image(rule_image(index), width="stretch")
+        with right:
+            if index < len(RULES) - 1:
+                with st.container(key="icon-next"):
+                    if st.button("›", key="rules-next"):
+                        st.session_state.rule_index += 1
+                        st.rerun()
+ 
     dots = "".join(f'<div class="dot{" active" if i == index else ""}"></div>' for i in range(len(RULES)))
     st.markdown(f'<div class="rule-text">{text}</div><div class="dots">{dots}</div>', unsafe_allow_html=True)
-
-
+ 
+ 
 # countdown in the placeholder (with an optional title above); while each number is on screen,
 # the next images are prepared, so the flags and the grid appear without delays
 def run_countdown(placeholder, seconds, title, preload):
@@ -214,8 +235,8 @@ def run_countdown(placeholder, seconds, title, preload):
         while preload and time.monotonic() - start < COUNTDOWN_STEP_MS / 1000 * 0.8:
             preload.pop(0)()
         time.sleep(max(0, COUNTDOWN_STEP_MS / 1000 - (time.monotonic() - start)))
-
-
+ 
+ 
 # countdown, then the flags of the turn NUM_LAPS times (same order), then the countdown before the grid.
 # it all happens in a single run of the script, updating the placeholder that holds the whole page
 # (so nothing of the previous screen stays visible)
@@ -225,25 +246,26 @@ def show_play(placeholder):
     run_countdown(placeholder, TURN_COUNTDOWN, f"Turn {game.turn} of {NUM_TURNS}", preload)
     for step in preload:  # anything not ready yet
         step()
-
+ 
     for _ in range(NUM_LAPS):
         for code in game.turn_flags:
             placeholder.markdown(f'<div class="big-flag">{big_flag_html(code)}</div>', unsafe_allow_html=True)
             time.sleep(DISPLAY_TIME_MS / 1000)
-
+ 
     run_countdown(placeholder, GRID_COUNTDOWN, None, [])
     placeholder.empty()
     go_to("grid")
     st.rerun()
-
-
+ 
+ 
 def show_grid():
     # the score box stays empty (but keeps its space) until the answer is checked, so the grid doesn't move
     score = f'<span class="score-box">{game.turn_score} / {NUM_TO_FIND}</span>' if game.checked else ""
     st.markdown(f'<div class="score-row">{score}</div>', unsafe_allow_html=True)
-
+ 
+    grid = st.container(key="no-wrap-grid")
     for row_start in range(0, len(game.grid_flags), GRID_COLUMNS):
-        columns = st.columns(GRID_COLUMNS)
+        columns = grid.columns(GRID_COLUMNS)
         for column, code in zip(columns, game.grid_flags[row_start : row_start + GRID_COLUMNS]):
             with column:
                 if game.checked:
@@ -260,7 +282,7 @@ def show_grid():
                         if st.button("Select", key=f"select-{code}"):
                             game.toggle(code)
                             st.rerun()
-
+ 
     _, center, _ = st.columns([1, 1, 1])
     with center:
         if not game.checked:
@@ -274,8 +296,8 @@ def show_grid():
                 game.start_next_turn()
                 go_to("play")
             st.rerun()
-
-
+ 
+ 
 def show_recap():
     rows = "".join(f"<tr><td>Turn {i + 1}</td><td>{score} / {NUM_TO_FIND}</td></tr>" for i, score in enumerate(game.turn_scores))
     st.markdown(
@@ -290,8 +312,8 @@ def show_recap():
         if st.button("Home", width="stretch"):
             go_to("menu")
             st.rerun()
-
-
+ 
+ 
 # the whole page is inside one placeholder: each screen replaces everything of the previous one
 page = st.empty()
 if st.session_state.screen == "play":
@@ -300,3 +322,4 @@ else:
     SCREENS = {"menu": show_menu, "rules": show_rules, "grid": show_grid, "recap": show_recap}
     with page.container():
         SCREENS[st.session_state.screen]()
+ 
