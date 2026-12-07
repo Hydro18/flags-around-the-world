@@ -11,7 +11,7 @@ A flag memory minigame inspired by the games of *The Devil's Plan* (season 3).
 
 ## Two versions, one game
 
-- **Web** (Streamlit): `streamlit run streamlit_app.py`
+- **Web** (Streamlit): https://flags-around-the-world.streamlit.app/
 - **Desktop** (tkinter): `python play_desktop.py`
 
 Both use the same game logic, in the `flags_game` package.
