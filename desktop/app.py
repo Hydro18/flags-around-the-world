@@ -15,12 +15,12 @@ from flags_game.config import (
     CORRECT_COLOR,
     COUNTDOWN_STEP_MS,
     DISABLED_BG_COLOR,
+    DIFFICULTY_LAPS,
     DISABLED_TEXT_COLOR,
     DISPLAY_TIME_MS,
     GRID_COUNTDOWN,
     INACTIVE_DOT_COLOR,
     MISSED_COLOR,
-    NUM_LAPS,
     NUM_TO_FIND,
     NUM_TURNS,
     TEXT_COLOR,
@@ -128,8 +128,21 @@ def show_menu():
     grid_frame.place_forget()
     countdown_frame.place_forget()
     recap_frame.place_forget()
+    hide_difficulty()
     hide_rules()
     menu_frame.place(relx=0.5, rely=0.5, anchor="center")
+
+
+# Easy, Medium or Hard: how many times the flags of each turn are shown
+def show_difficulty():
+    menu_frame.place_forget()
+    difficulty_frame.place(relx=0.5, rely=0.5, anchor="center")
+    difficulty_back_button.place(x=px(24), y=px(20))
+
+
+def hide_difficulty():
+    difficulty_frame.place_forget()
+    difficulty_back_button.place_forget()
 
 
 # final page: score of each turn and total
@@ -147,6 +160,7 @@ def show_recap():
         ).grid(row=i, column=1, sticky="e", pady=px(4))
 
     recap_total_label.config(text=f"{game.total_score} / {game.max_score}")
+    recap_difficulty_label.config(text=game.difficulty.upper())
     recap_frame.place(relx=0.5, rely=0.5, anchor="center")
 
 
@@ -220,7 +234,7 @@ def show_flag(index, lap):
         flag_label.config(image=get_flag_photo(game.turn_flags[index]))
         flag_label.place(relx=0.5, rely=0.5, anchor="center")
         root.after(DISPLAY_TIME_MS, show_flag, index + 1, lap)
-    elif lap < NUM_LAPS:
+    elif lap < game.laps:
         show_flag(0, lap + 1)
     else:
         flag_label.place_forget()
@@ -326,11 +340,11 @@ def on_rules_key(action):
 
 # ---------- events ----------
 
-# start a new game from the first turn
-def on_start():
+# start a new game from the first turn, with the chosen difficulty
+def on_start(difficulty):
     global game
-    game = GameSession()
-    menu_frame.place_forget()
+    game = GameSession(difficulty)
+    hide_difficulty()
     start_turn()
 
 
@@ -399,8 +413,16 @@ font_family = pick_font()
 menu_frame = tk.Frame(root, bg=BG_COLOR)
 tk.Label(menu_frame, text="Flags around the world", font=(font_family, 44, "bold"), fg=TEXT_COLOR, bg=BG_COLOR).pack()
 tk.Frame(menu_frame, bg=ACCENT_COLOR, height=px(4), width=px(160)).pack(pady=(px(10), px(40)))
-make_button(menu_frame, "Play", on_start).pack(pady=px(8))
+make_button(menu_frame, "Play", show_difficulty).pack(pady=px(8))
 make_button(menu_frame, "How to play", on_how_to_play).pack(pady=px(8))
+
+# difficulty: title, orange line and a button for each difficulty
+difficulty_frame = tk.Frame(root, bg=BG_COLOR)
+tk.Label(difficulty_frame, text="Difficulty", font=(font_family, 34, "bold"), fg=TEXT_COLOR, bg=BG_COLOR).pack()
+tk.Frame(difficulty_frame, bg=ACCENT_COLOR, height=px(4), width=px(160)).pack(pady=(px(10), px(30)))
+for difficulty_name in DIFFICULTY_LAPS:
+    make_button(difficulty_frame, difficulty_name, lambda name=difficulty_name: on_start(name)).pack(pady=px(8))
+difficulty_back_button = make_icon_button(root, "back", 36, show_menu)
 
 # countdown: "Turn X of 3" with 3 2 1 under it before the flags, only the numbers before the grid
 countdown_frame = tk.Frame(root, bg=BG_COLOR)
@@ -454,7 +476,9 @@ submit_button.pack(pady=(px(10), 0))
 # results: title, score of each turn, total in an orange box, Home button
 recap_frame = tk.Frame(root, bg=BG_COLOR)
 tk.Label(recap_frame, text="Results", font=(font_family, 40, "bold"), fg=TEXT_COLOR, bg=BG_COLOR).pack()
-tk.Frame(recap_frame, bg=ACCENT_COLOR, height=px(4), width=px(160)).pack(pady=(px(10), px(30)))
+tk.Frame(recap_frame, bg=ACCENT_COLOR, height=px(4), width=px(160)).pack(pady=(px(10), px(14)))
+recap_difficulty_label = tk.Label(recap_frame, font=(font_family, 13, "bold"), fg=TEXT_COLOR, bg=BG_COLOR)
+recap_difficulty_label.pack(pady=(0, px(20)))
 recap_rows_frame = tk.Frame(recap_frame, bg=BG_COLOR)
 recap_rows_frame.pack()
 recap_total_frame = tk.Frame(recap_frame, bg=BG_COLOR)

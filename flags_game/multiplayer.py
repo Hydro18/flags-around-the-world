@@ -8,7 +8,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from flags_game.config import NUM_TURNS
+from flags_game.config import DEFAULT_DIFFICULTY, NUM_TURNS
 from flags_game.rules import choose_grid_flags, choose_turn_flags, count_correct
 
 ROOM_CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I and O, easy to confuse with 1 and 0
@@ -40,6 +40,7 @@ class Player:
 class Room:
     code: str
     host_id: str
+    difficulty: str = DEFAULT_DIFFICULTY  # chosen by who creates the room, the same for everybody
     state: str = "lobby"  # "lobby", "playing" or "finished"
     players: dict = field(default_factory=dict)  # player id -> Player, in order of arrival
     turn: int = 0
@@ -67,6 +68,7 @@ class PlayerView:
 @dataclass(frozen=True)
 class RoomView:
     code: str
+    difficulty: str
     state: str
     turn: int
     turn_flags: tuple
@@ -167,10 +169,10 @@ class RoomStore:
     # ---------- actions ----------
 
     # create a room with this player as host; returns (room code, player id)
-    def create_room(self, name):
+    def create_room(self, name, difficulty=DEFAULT_DIFFICULTY):
         with self._lock:
             self._delete_old_rooms()
-            room = Room(code=self._new_code(), host_id="")
+            room = Room(code=self._new_code(), host_id="", difficulty=difficulty)
             self._unique_name(room, name)  # checks that the name is not empty
             room.host_id = self._add_player(room, name)
             self._rooms[room.code] = room
@@ -234,6 +236,7 @@ class RoomStore:
             )
             return RoomView(
                 code=room.code,
+                difficulty=room.difficulty,
                 state=room.state,
                 turn=room.turn,
                 turn_flags=tuple(room.turn_flags),

@@ -4,15 +4,16 @@ A flag memory minigame inspired by the games of *The Devil's Plan* (season 3).
 
 ## How to play
 
-1. **Memorize**: 10 flags appear one at a time, 1 second each. The whole sequence is shown 3 times, always in the same order.
+1. **Memorize**: 10 flags appear one at a time, 1 second each, always in the same order.
+   The sequence is shown 3 times on **Easy**, twice on **Medium**, once on **Hard**.
 2. **Find**: a grid of 25 flags appears. Only 5 of them were in the sequence: select them and submit.
    The grid is full of traps: flags that look alike, and flags from the previous turns.
 3. **Score**: 1 point for each flag found. 3 turns, 15 points max.
 
 ## Multiplayer (web version)
 
-Play → Multiplayer: enter a nickname, then **Create** a room or **Join** one with its 4-letter code.
-When at least 2 players are in the room, the host can start. Everybody sees the same flags;
+Play → difficulty → Multiplayer: enter a nickname, then **Create** a room or **Join** one with its 4-letter code.
+The room uses the difficulty chosen by its creator. When at least 2 players are in the room, the host can start. Everybody sees the same flags;
 after each turn the standings are shown and the host starts the next turn.
 Rooms live in the memory of the server: they disappear if the app restarts or goes to sleep.
 

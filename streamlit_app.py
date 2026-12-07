@@ -8,6 +8,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from flags_game.config import (
+    DEFAULT_DIFFICULTY,
     ACCENT_COLOR,
     ACCENT_HOVER_COLOR,
     BUTTON_TEXT_COLOR,
@@ -16,11 +17,11 @@ from flags_game.config import (
     COUNTDOWN_STEP_MS,
     DISABLED_BG_COLOR,
     DISABLED_TEXT_COLOR,
+    DIFFICULTY_LAPS,
     DISPLAY_TIME_MS,
     GRID_COUNTDOWN,
     INACTIVE_DOT_COLOR,
     MISSED_COLOR,
-    NUM_LAPS,
     NUM_TO_FIND,
     NUM_TURNS,
     PANEL_COLOR,
@@ -164,6 +165,10 @@ st.markdown(
     .player-list {{ text-align: center; color: {TEXT_COLOR}; font-size: 1.1rem; line-height: 1.8; margin: 0.4rem 0 1.4rem; }}
     .player-list .tag, .standings .tag {{ color: {ACCENT_COLOR}; font-size: 0.85em; }}
     .waiting {{ text-align: center; color: {DISABLED_TEXT_COLOR}; font-size: 1.05rem; margin: 0.6rem 0; }}
+    .difficulty-tag {{
+        text-align: center; color: {TEXT_COLOR}; font-weight: 700; letter-spacing: 0.12em; font-size: 0.95rem;
+        margin: -0.6rem 0 1.2rem;
+    }}
     .error-text {{ text-align: center; color: {WRONG_COLOR}; font-weight: 700; margin: 0.4rem 0; }}
     .standings {{ margin: 0.8rem auto 0.4rem; color: {TEXT_COLOR}; font-size: 1.1rem; }}
     .standings, .standings tr, .standings td, .standings th {{ border: none !important; background: transparent !important; }}
@@ -266,6 +271,7 @@ if "screen" not in st.session_state:
     st.session_state.room_code = None
     st.session_state.player_id = None
     st.session_state.nickname = ""
+    st.session_state.difficulty = DEFAULT_DIFFICULTY
 
 game = st.session_state.game
 
@@ -295,7 +301,7 @@ def show_menu():
     _, center, _ = st.columns([1, 1, 1])
     with center:
         if st.button("Play", width="stretch"):
-            go_to("mode")
+            go_to("difficulty")
             st.rerun()
         if st.button("How to play", width="stretch"):
             st.session_state.rule_index = 0
@@ -303,18 +309,31 @@ def show_menu():
             st.rerun()
 
 
+# Easy, Medium or Hard: how many times the flags of each turn are shown
+def show_difficulty():
+    back_button("difficulty-back", "menu")
+    page_title("Difficulty")
+    with center_column():
+        for difficulty in DIFFICULTY_LAPS:
+            if st.button(difficulty, key=f"difficulty-{difficulty}", width="stretch"):
+                st.session_state.difficulty = difficulty
+                go_to("mode")
+                st.rerun()
+
+
 # a new single player game
 def start_single_player():
     st.session_state.game_id = st.session_state.get("game_id", 0) + 1
     st.session_state.multiplayer = False
-    st.session_state.game = GameSession()
+    st.session_state.game = GameSession(st.session_state.difficulty)
     st.session_state.game.start_next_turn()
     go_to("play")
 
 
 def show_mode():
-    back_button("mode-back", "menu")
+    back_button("mode-back", "difficulty")
     page_title("Play")
+    st.markdown(f'<div class="difficulty-tag">{st.session_state.difficulty.upper()}</div>', unsafe_allow_html=True)
     with center_column():
         if st.button("Single player", width="stretch"):
             start_single_player()
@@ -356,6 +375,7 @@ def current_room():
 
 # start playing the current turn of the room
 def play_room_turn(room):
+    st.session_state.game.difficulty = room.difficulty  # the difficulty of the room, chosen by its creator
     st.session_state.game.load_turn(room.turn, room.turn_flags, room.grid_flags, room.flags_to_find)
     go_to("play")
 
@@ -408,7 +428,7 @@ def handle_room_form(result):
     st.session_state.room_error = ""
     try:
         if result["action"] == "create":
-            enter_room(*store.create_room(result["nickname"]))
+            enter_room(*store.create_room(result["nickname"], st.session_state.difficulty))
         elif result["action"] == "join":
             st.session_state.join_open = True
         else:  # "continue": join the room with the code
@@ -448,6 +468,7 @@ def lobby_status():
     count = f"{len(players)} player{'s' if len(players) != 1 else ''}"
     st.markdown(
         f'<div class="room-label">ROOM CODE</div><div class="room-code"><span>{room.code}</span></div>'
+        f'<div class="difficulty-tag">{room.difficulty.upper()}</div>'
         f'<div class="player-count">{count}</div><div class="player-list">{names}</div>',
         unsafe_allow_html=True,
     )
@@ -545,6 +566,7 @@ def show_mp_recap():
     room = store.view(st.session_state.room_code)
     page_title("Results")
     if room is not None:
+        st.markdown(f'<div class="difficulty-tag">{room.difficulty.upper()}</div>', unsafe_allow_html=True)
         st.markdown(standings_html(room, st.session_state.player_id), unsafe_allow_html=True)
     st.markdown('<div style="height: 1.6rem"></div>', unsafe_allow_html=True)
     with center_column():
@@ -590,7 +612,7 @@ def show_rules():
     st.markdown(f'<div class="rule-text">{text}</div><div class="dots">{dots}</div>', unsafe_allow_html=True)
 
 
-# the whole turn (countdown, flags NUM_LAPS times, countdown) is played in the browser by the component;
+# the whole turn (countdown, flags shown game.laps times, countdown) is played in the browser by the component;
 # when it has finished it returns True and the grid is shown
 def show_play():
     st.markdown('<div class="sequence-space"></div>', unsafe_allow_html=True)
@@ -599,7 +621,7 @@ def show_play():
         title=f"Turn {game.turn} of {NUM_TURNS}",
         turn_countdown=TURN_COUNTDOWN,
         grid_countdown=GRID_COUNTDOWN,
-        laps=NUM_LAPS,
+        laps=game.laps,
         display_ms=DISPLAY_TIME_MS,
         step_ms=COUNTDOWN_STEP_MS,
         accent_color=ACCENT_COLOR,
@@ -699,6 +721,7 @@ def show_recap():
     st.markdown(
         '<div class="game-title" style="font-size: 2.8rem">Results</div>'
         '<div class="accent-line" style="margin-bottom: 30px"></div>'
+        f'<div class="difficulty-tag">{game.difficulty.upper()}</div>'
         f'<table class="recap-table">{rows}</table>'
         f'<div class="recap-total">Total&nbsp;&nbsp;<span class="score-box">{game.total_score} / {game.max_score}</span></div>',
         unsafe_allow_html=True,
@@ -713,6 +736,7 @@ def show_recap():
 # the whole page is inside one placeholder: each screen replaces everything of the previous one
 SCREENS = {
     "menu": show_menu,
+    "difficulty": show_difficulty,
     "mode": show_mode,
     "rules": show_rules,
     "play": show_play,

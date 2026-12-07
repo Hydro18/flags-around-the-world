@@ -1,10 +1,11 @@
 # state of a game, independent from the interface: turns, flags, selection and scores
-from flags_game.config import NUM_TO_FIND, NUM_TURNS
+from flags_game.config import DEFAULT_DIFFICULTY, DIFFICULTY_LAPS, NUM_TO_FIND, NUM_TURNS
 from flags_game.rules import choose_grid_flags, choose_turn_flags, count_correct
 
 
 class GameSession:
-    def __init__(self):
+    def __init__(self, difficulty=DEFAULT_DIFFICULTY):
+        self.difficulty = difficulty
         self.turn = 0
         self.total_score = 0
         self.turn_scores = []  # score of each finished turn
@@ -18,6 +19,11 @@ class GameSession:
         self.selected_flags = set()
         self.checked = False  # True after the answer has been submitted
         self.turn_score = 0
+
+    # how many times the flags of each turn are shown
+    @property
+    def laps(self):
+        return DIFFICULTY_LAPS[self.difficulty]
 
     @property
     def is_last_turn(self):

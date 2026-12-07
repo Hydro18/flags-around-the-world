@@ -18,7 +18,9 @@ COLOR_GRID_SIZE = (6, 4)  # size of the color grid used to compare flags
 # ---------- game rules ----------
 NUM_TURNS = 3
 NUM_FLAGS_PER_TURN = 10  # flags to memorize in each turn
-NUM_LAPS = 3  # how many times the flags of a turn are shown (always in the same order)
+# difficulty -> how many times the flags of a turn are shown (always in the same order)
+DIFFICULTY_LAPS = {"Easy": 3, "Medium": 2, "Hard": 1}
+DEFAULT_DIFFICULTY = "Easy"
 DISPLAY_TIME_MS = 1000  # how long each flag stays on screen
 TURN_COUNTDOWN = 3  # countdown under "Turn X of 3" before the flags
 GRID_COUNTDOWN = 5  # countdown between the last flag and the grid

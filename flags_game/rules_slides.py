@@ -8,11 +8,11 @@ from flags_game.config import (
     ACCENT_COLOR,
     BG_COLOR,
     CORRECT_COLOR,
+    DIFFICULTY_LAPS,
     DISPLAY_TIME_MS,
     MISSED_COLOR,
     NUM_FLAGS_PER_TURN,
     NUM_GRID_FLAGS,
-    NUM_LAPS,
     NUM_TO_FIND,
     NUM_TURNS,
     PANEL_COLOR,
@@ -78,10 +78,11 @@ class Canvas:
         self.img.alpha_composite(icon, (self.px(x) - icon.width // 2, self.px(y) - icon.height // 2))
 
 
-# rule 1: the whole sequence of flags, each shown for DISPLAY_TIME_MS, repeated NUM_LAPS times
+# rule 1: the whole sequence of flags, each shown for DISPLAY_TIME_MS, repeated 3, 2 or 1 times
+# depending on the difficulty
 def draw_rule_memorize(scale=1.0):
     canvas = Canvas(scale)
-    canvas.panel(20, 40, 740, 150)  # the sequence on a lighter panel, so it reads as one block repeated "x 3"
+    canvas.panel(20, 40, 740, 150)  # the sequence on a lighter panel, so it reads as one block repeated
     codes = EXAMPLE["sequence"]
     step = 700 / len(codes)
     seconds = f"{DISPLAY_TIME_MS / 1000:g}s"
@@ -89,7 +90,13 @@ def draw_rule_memorize(scale=1.0):
         x = 30 + step * (i + 0.5)
         canvas.flag(code, (56, 42), x, 82)
         canvas.text(seconds, x, 126, 15, TEXT_COLOR)
-    canvas.text(f"× {NUM_LAPS}", 380, 225, 52, ACCENT_COLOR)
+    # how many times the sequence is shown at each difficulty
+    column_width = 220
+    first_x = 380 - column_width * (len(DIFFICULTY_LAPS) - 1) / 2
+    for i, (difficulty, laps) in enumerate(DIFFICULTY_LAPS.items()):
+        x = first_x + i * column_width
+        canvas.text(difficulty.upper(), x, 195, 17, TEXT_COLOR)
+        canvas.text(f"× {laps}", x, 240, 44, ACCENT_COLOR)
     return canvas.img
 
 
@@ -120,10 +127,13 @@ def draw_rule_score(scale=1.0):
 
 # (title, text, illustration) of each slide; numbers come from the game settings
 _seconds = f"{DISPLAY_TIME_MS / 1000:g} second" + ("" if DISPLAY_TIME_MS == 1000 else "s")
+_times = {1: "once", 2: "twice"}
+_laps_text = ", ".join(f"{_times.get(laps, f'{laps} times')} on {name}" for name, laps in DIFFICULTY_LAPS.items())
 RULES = [
     (
         "Memorize",
-        f"{NUM_FLAGS_PER_TURN} flags, {_seconds} each, shown {NUM_LAPS} times in the same order.",
+        f"{NUM_FLAGS_PER_TURN} flags, {_seconds} each, always in the same order. "
+        f"The sequence is shown {_laps_text}.",
         draw_rule_memorize,
     ),
     (
