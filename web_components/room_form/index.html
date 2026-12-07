@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  Multiplayer form. With mode "start": nickname field, Create and Join (gray until the nickname has a letter).
+  With mode "join": room code field and Continue (gray until the code is complete).
+  The fields are read while typing, so there is no need to press Enter.
+  Returns {action: "create" | "join" | "continue", nickname, code, id} to python; id changes at every click,
+  so python can tell a new click from the value of the previous one.
+-->
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;700&display=swap');
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: 'Bahnschrift', 'Barlow', sans-serif; }
+  #form { display: flex; flex-direction: column; gap: 10px; padding: 2px; }
+  input {
+    box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px;
+    border: 1px solid #3a3a3a; border-radius: 6px; outline: none;
+    font: inherit; font-size: 1.15rem; text-align: center;
+  }
+  input:focus { border-color: var(--accent); }
+  input::placeholder { color: #777777; }
+  input.code { text-transform: uppercase; letter-spacing: 0.3em; font-weight: 700; }
+  button {
+    height: 44px; border: none; border-radius: 0; cursor: pointer;
+    font: inherit; font-size: 1.15rem; font-weight: 700;
+    background: var(--accent); color: var(--button-text);
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled { background: var(--disabled-bg); color: var(--disabled-text); cursor: default; }
+</style>
+</head>
+<body>
+<div id="form"></div>
+<script>
+  const form = document.getElementById("form");
+  let currentMode = null;
+
+  function send(type, data) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
+  }
+
+  function setHeight() {
+    send("streamlit:setFrameHeight", { height: form.offsetHeight + 4 });
+  }
+
+  function returnAction(action, nickname, code) {
+    send("streamlit:setComponentValue", {
+      value: { action: action, nickname: nickname, code: code, id: Date.now() + Math.random() },
+      dataType: "json",
+    });
+  }
+
+  function makeInput(placeholder, maxLength, value, css) {
+    const input = document.createElement("input");
+    input.placeholder = placeholder;
+    input.maxLength = maxLength;
+    input.value = value || "";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    if (css) input.className = css;
+    return input;
+  }
+
+  function makeButton(label, onClick) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  // a nickname needs at least one letter or number
+  function validNickname(text) {
+    return /[\p{L}\p{N}]/u.test(text);
+  }
+
+  function buildStart(args) {
+    const nickname = makeInput("Your nickname", args.max_name_length, args.nickname);
+    const create = makeButton("Create", () => returnAction("create", nickname.value.trim(), ""));
+    const join = makeButton("Join", () => returnAction("join", nickname.value.trim(), ""));
+    const update = () => {
+      create.disabled = join.disabled = !validNickname(nickname.value);
+    };
+    nickname.addEventListener("input", update);
+    update();
+    form.replaceChildren(nickname, create, join);
+    nickname.focus();
+  }
+
+  function buildJoin(args) {
+    const code = makeInput("Room code", args.code_length, "", "code");
+    const go = makeButton("Continue", () => returnAction("continue", args.nickname, code.value.trim().toUpperCase()));
+    const update = () => {
+      code.value = code.value.replace(/[^a-zA-Z]/g, "");  // codes are only letters
+      go.disabled = code.value.length !== args.code_length;
+    };
+    code.addEventListener("input", update);
+    code.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !go.disabled) go.click();
+    });
+    update();
+    form.replaceChildren(code, go);
+    code.focus();
+  }
+
+  window.addEventListener("message", event => {
+    if (event.data.type !== "streamlit:render") return;
+    const args = event.data.args;
+    const root = document.documentElement.style;
+    root.setProperty("--accent", args.accent_color);
+    root.setProperty("--accent-hover", args.accent_hover_color);
+    root.setProperty("--button-text", args.button_text_color);
+    root.setProperty("--disabled-bg", args.disabled_bg_color);
+    root.setProperty("--disabled-text", args.disabled_text_color);
+    document.body.style.color = args.text_color;
+    document.querySelectorAll("input").forEach(i => (i.style.background = args.input_color));
+    if (args.mode !== currentMode) {  // build the fields only when the mode changes, so typing is not lost
+      currentMode = args.mode;
+      if (args.mode === "join") buildJoin(args); else buildStart(args);
+      document.querySelectorAll("input").forEach(i => {
+        i.style.background = args.input_color;
+        i.style.color = args.text_color;
+      });
+    }
+    setHeight();
+  });
+
+  send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

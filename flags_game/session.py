@@ -35,6 +35,14 @@ class GameSession:
         self.turn_flags = choose_turn_flags(self.previous_flags)
         self.grid_flags, self.flags_to_find = choose_grid_flags(self.turn_flags, self.previous_flags)
 
+    # use a turn chosen elsewhere (in multiplayer, the same turn for all the players of a room)
+    def load_turn(self, turn, turn_flags, grid_flags, flags_to_find):
+        self.turn = turn
+        self._reset_turn()
+        self.turn_flags = list(turn_flags)
+        self.grid_flags = list(grid_flags)
+        self.flags_to_find = set(flags_to_find)
+
     # select or deselect a grid flag (at most NUM_TO_FIND); returns True if something changed
     def toggle(self, code):
         if self.checked:
