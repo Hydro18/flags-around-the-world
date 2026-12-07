@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  Plays a whole turn in the browser: "Turn X of 3" with a countdown, the flags NUM_LAPS times,
+  then the countdown before the grid. All the images arrive at the start and are prepared during the
+  first countdown, and the timing is done here, so every flag stays on screen exactly the same time.
+  At the end it tells streamlit "done" (returned by the python function).
+  It talks to streamlit with the messages of the component protocol, so no build step is needed.
+-->
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Barlow:wght@700;800&display=swap');
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: 'Bahnschrift', 'Barlow', sans-serif; }
+  #stage { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .title { font-size: 2.6rem; font-weight: 800; text-align: center; }
+  .number { font-size: 6rem; font-weight: 800; line-height: 1.2; text-align: center; }
+  .flag { display: block; width: 100%; max-width: 600px; height: auto; }
+  @media (max-width: 640px) {
+    .title { font-size: 2rem; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+  const stage = document.getElementById("stage");
+  let started = false;
+
+  function send(type, data) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
+  }
+
+  // the frame is as tall as a flag at the current width (flags are 4:3), plus some margin
+  function frameHeight() {
+    const flagWidth = Math.min(600, document.body.clientWidth || 600);
+    return Math.round(flagWidth * 0.75) + 120;
+  }
+  function updateHeight() {
+    stage.style.height = frameHeight() + "px";
+    send("streamlit:setFrameHeight", { height: frameHeight() });
+  }
+
+  // wait until the given time (performance.now() milliseconds), so delays never add up
+  function waitUntil(time) {
+    return new Promise(resolve => setTimeout(resolve, Math.max(0, time - performance.now())));
+  }
+
+  function showCountdownNumber(title, number, args) {
+    stage.replaceChildren();
+    if (title) {
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "title";
+      titleDiv.style.color = args.accent_color;
+      titleDiv.textContent = title;
+      stage.appendChild(titleDiv);
+    }
+    const numberDiv = document.createElement("div");
+    numberDiv.className = "number";
+    numberDiv.style.color = args.text_color;
+    numberDiv.textContent = number;
+    stage.appendChild(numberDiv);
+  }
+
+  async function countdown(title, seconds, args) {
+    let next = performance.now();
+    for (let number = seconds; number > 0; number--) {
+      showCountdownNumber(title, number, args);
+      next += args.step_ms;
+      await waitUntil(next);
+    }
+  }
+
+  async function play(args) {
+    // create and decode all the flags now, while the first countdown is on screen
+    const flags = args.images.map(src => {
+      const img = new Image();
+      img.className = "flag";
+      img.src = src;
+      return img;
+    });
+    const ready = Promise.all(flags.map(img => img.decode().catch(() => null)));
+
+    await countdown(args.title, args.turn_countdown, args);
+    await ready;  // normally already done
+
+    // each flag replaces the previous one at a fixed rhythm
+    let next = performance.now();
+    for (let lap = 0; lap < args.laps; lap++) {
+      for (const img of flags) {
+        stage.replaceChildren(img);
+        next += args.display_ms;
+        await waitUntil(next);
+      }
+    }
+
+    await countdown(null, args.grid_countdown, args);
+    stage.replaceChildren();
+    send("streamlit:setComponentValue", { value: true, dataType: "json" });
+  }
+
+  window.addEventListener("message", event => {
+    if (event.data.type !== "streamlit:render" || started) {
+      return;
+    }
+    started = true;
+    updateHeight();
+    play(event.data.args);
+  });
+  window.addEventListener("resize", updateHeight);
+
+  send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>
