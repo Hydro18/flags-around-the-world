@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <!--
   Multiplayer form. With mode "start": nickname field, Create and Join (gray until the nickname has a letter).
-  With mode "join": room code field and Continue (gray until the code is complete).
+  With mode "join": room code field (already written when coming back with "play again") and Continue
+  (gray until the code is complete).
   The fields are read while typing, so there is no need to press Enter.
   Returns {action: "create" | "join" | "continue", nickname, code, id} to python; id changes at every click,
   so python can tell a new click from the value of the previous one.
@@ -89,7 +90,7 @@
   }
 
   function buildJoin(args) {
-    const code = makeInput("Room code", args.code_length, "", "code");
+    const code = makeInput("Room code", args.code_length, args.code || "", "code");  // may be already written
     const go = makeButton("Continue", () => returnAction("continue", args.nickname, code.value.trim().toUpperCase()));
     const update = () => {
       code.value = code.value.replace(/[^a-zA-Z]/g, "");  // codes are only letters

@@ -1,7 +1,9 @@
 # multiplayer rooms, independent from the interface.
 # all the players of a room see the same flags; a turn ends when every player has submitted,
-# then the host starts the next one. Rooms live in the memory of the server (RoomStore),
-# shared by all the browser sessions, so they disappear if the server restarts.
+# then the host starts the next one. When a game is over the same room can be used again ("play again"):
+# it goes back to the lobby as soon as the first player comes back, keeping its code.
+# Rooms live in the memory of the server (RoomStore), shared by all the browser sessions,
+# so they disappear if the server restarts.
 import random
 import threading
 import time
@@ -30,6 +32,7 @@ class Player:
     name: str
     last_seen: float
     turn_scores: list = field(default_factory=list)
+    in_game: bool = True  # in the current lobby or game (False: still on the results of the previous game)
 
     @property
     def total(self):
@@ -74,7 +77,7 @@ class RoomView:
     turn_flags: tuple
     grid_flags: tuple
     flags_to_find: frozenset
-    players: tuple  # PlayerView, in order of arrival
+    players: tuple  # PlayerView of the players in the lobby or in the game, in order of arrival
     host_id: str
 
     @property
@@ -129,20 +132,25 @@ class RoomStore:
     def _is_active(self, player, now):
         return now - player.last_seen < PLAYER_TIMEOUT_S
 
-    # if the host has left, the first player still in the room becomes the host
+    # connected players in the lobby or in the game
+    def _active_in_game(self, room, now):
+        return [p for p in room.players.values() if p.in_game and self._is_active(p, now)]
+
+    # the host stays the host while connected (also while still on the results of the previous game);
+    # if the host has left, one of the players in the lobby or in the game, at random, becomes the host
     def _update_host(self, room, now):
         host = room.players.get(room.host_id)
         if host is None or not self._is_active(host, now):
-            active = [p for p in room.players.values() if self._is_active(p, now)]
-            if active:
-                room.host_id = active[0].id
+            candidates = self._active_in_game(room, now)
+            if candidates:
+                room.host_id = random.choice(candidates).id
 
     # a name not already used in the room (adding 2, 3, ... if needed)
-    def _unique_name(self, room, name):
+    def _unique_name(self, room, name, player_id=None):
         name = " ".join(name.split())[:MAX_NAME_LENGTH]
         if not name:
             raise RoomError("Enter a nickname.")
-        used = {p.name.lower() for p in room.players.values()}
+        used = {p.name.lower() for p in room.players.values() if p.id != player_id}
         candidate, number = name, 2
         while candidate.lower() in used:
             candidate = f"{name[: MAX_NAME_LENGTH - 3]} {number}"
@@ -162,6 +170,29 @@ class RoomStore:
         room.grid_flags, room.flags_to_find = choose_grid_flags(room.turn_flags, room.previous_flags, difficulty)
         room.submitted = {}
 
+    # a finished room goes back to the lobby for a new game: same code, same host,
+    # nobody in the lobby yet (players come back one by one, with "play again")
+    def _reset_for_new_game(self, room):
+        room.state = "lobby"
+        room.turn = 0
+        room.previous_flags = []
+        room.turn_flags = []
+        room.grid_flags = []
+        room.flags_to_find = set()
+        room.submitted = {}
+        for player in room.players.values():
+            player.in_game = False
+            player.turn_scores = []
+
+    # checks before entering the lobby; a finished room is reset for a new game
+    def _open_lobby(self, room, now):
+        if room.state == "playing":
+            raise RoomError("This game has already started.")
+        if room.state == "finished":
+            self._reset_for_new_game(room)
+        if len(self._active_in_game(room, now)) >= MAX_PLAYERS:
+            raise RoomError(f"This room is full ({MAX_PLAYERS} players).")
+
     def _check_host(self, room, player_id):
         self._update_host(room, time.time())
         if room.host_id != player_id:
@@ -179,16 +210,33 @@ class RoomStore:
             self._rooms[room.code] = room
             return room.code, room.host_id
 
-    # join an existing room that has not started yet; returns (room code, player id)
+    # join a room that is in the lobby (or has finished a game); returns (room code, player id)
     def join_room(self, code, name):
         with self._lock:
             room = self._get_room(code)
             now = time.time()
-            if room.state != "lobby":
-                raise RoomError("This game has already started.")
-            if len([p for p in room.players.values() if self._is_active(p, now)]) >= MAX_PLAYERS:
-                raise RoomError(f"This room is full ({MAX_PLAYERS} players).")
+            self._open_lobby(room, now)
             player_id = self._add_player(room, name)
+            room.last_activity = now
+            return room.code, player_id
+
+    # "play again": a player of the previous game comes back to the lobby of the same room
+    # (keeping the same player, so the host stays the host); returns (room code, player id)
+    def rejoin(self, code, player_id, name):
+        with self._lock:
+            room = self._get_room(code)
+            now = time.time()
+            player = room.players.get(player_id)
+            if player is None:  # this player had already left: join as a new player
+                self._open_lobby(room, now)
+                return room.code, self._add_player(room, name)
+            if player.in_game and room.state == "lobby":
+                return room.code, player_id  # already in the lobby
+            self._open_lobby(room, now)
+            player.name = self._unique_name(room, name, player_id)
+            player.in_game = True
+            player.turn_scores = []
+            player.last_seen = now
             room.last_activity = now
             return room.code, player_id
 
@@ -197,14 +245,15 @@ class RoomStore:
             room = self._rooms.get(code)
             if room is None or player_id not in room.players:
                 return
-            if room.state == "lobby":
-                del room.players[player_id]  # nobody will look for this player in the results
+            if room.state == "playing" and room.players[player_id].in_game:
+                room.players[player_id].last_seen = 0  # counts as gone, but stays in the standings
             else:
-                room.players[player_id].last_seen = 0  # counts as gone, but stays in the results
-            if not any(self._is_active(p, time.time()) for p in room.players.values()):
+                del room.players[player_id]
+            now = time.time()
+            if not any(self._is_active(p, now) for p in room.players.values()):
                 del self._rooms[code]
             else:
-                self._update_host(room, time.time())
+                self._update_host(room, now)
 
     # the player is still connected
     def heartbeat(self, code, player_id):
@@ -234,6 +283,7 @@ class RoomStore:
                     total=p.total,
                 )
                 for p in room.players.values()
+                if p.in_game
             )
             return RoomView(
                 code=room.code,
@@ -255,8 +305,11 @@ class RoomStore:
             now = time.time()
             if room.state != "lobby":
                 return
-            if len([p for p in room.players.values() if self._is_active(p, now)]) < MIN_PLAYERS:
+            if len(self._active_in_game(room, now)) < MIN_PLAYERS:
                 raise RoomError(f"At least {MIN_PLAYERS} players are needed.")
+            # players who didn't come back from the previous game are not part of this one
+            for left_id in [p.id for p in room.players.values() if not p.in_game]:
+                del room.players[left_id]
             room.state = "playing"
             self._start_turn(room)
             room.last_activity = now
@@ -265,7 +318,8 @@ class RoomStore:
     def submit(self, code, player_id, turn, selected_flags):
         with self._lock:
             room = self._get_room(code)
-            if room.state != "playing" or turn != room.turn or player_id not in room.players:
+            player = room.players.get(player_id)
+            if room.state != "playing" or turn != room.turn or player is None or not player.in_game:
                 raise RoomError("This turn is over.")
             if player_id not in room.submitted:
                 score = count_correct(selected_flags, room.flags_to_find)
@@ -282,12 +336,11 @@ class RoomStore:
             now = time.time()
             if room.state != "playing":
                 return
-            active = [p for p in room.players.values() if self._is_active(p, now)]
-            if not all(p.id in room.submitted for p in active):
+            if not all(p.id in room.submitted for p in self._active_in_game(room, now)):
                 raise RoomError("Some players are still choosing.")
             # who left without submitting gets 0 for this turn, so everybody has one score per turn
             for p in room.players.values():
-                if p.id not in room.submitted:
+                if p.in_game and p.id not in room.submitted:
                     p.turn_scores.append(0)
             if room.turn >= NUM_TURNS:
                 room.state = "finished"

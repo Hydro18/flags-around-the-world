@@ -6,14 +6,24 @@
   The grid of flags to choose from, handled in the browser: selecting and deselecting a flag is
   instant and doesn't ask anything to the server, so the grid is never drawn again while choosing.
   Only Submit sends the selection to python: {action: "submit", selected: [...], id}.
-  After checking, python sends the results and only the frames above the flags change (border and
-  symbol): the images stay the same elements.
+  Above the grid a gray box counts the selected flags; after checking it becomes the orange box
+  with the score. After checking, python sends the results and only the frames above the flags change
+  (border and symbol): the images stay the same elements.
 -->
 <style>
   html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   body { font-family: 'Bahnschrift', 'Barlow', sans-serif; }
   #root { padding: 12px 10px 4px; }
   #grid { display: grid; gap: 8px; }
+  /* selected flags while choosing (gray), score after checking (orange): same place, so nothing moves */
+  #counter-row { text-align: center; margin-bottom: 14px; }
+  #counter {
+    display: inline-block; font-size: 2rem; font-weight: 800; padding: 0 24px; line-height: 1.4;
+    background: var(--disabled-bg); color: var(--text);
+  }
+  .checked #counter { background: var(--accent); color: var(--button-text); }
+  .narrow #counter { font-size: 1.5rem; }
+  .narrow #counter-row { margin-bottom: 10px; }
   .cell { position: relative; cursor: pointer; transition: transform 0.12s ease-out, filter 0.25s; }
   .cell img.flag {
     display: block; width: 100%; aspect-ratio: 4 / 3; box-sizing: border-box;
@@ -50,6 +60,7 @@
 </head>
 <body>
 <div id="root">
+  <div id="counter-row"><span id="counter"></span></div>
   <div id="grid"></div>
   <div id="submit-row"><button id="submit">Submit</button></div>
 </div>
@@ -57,6 +68,7 @@
   const root = document.getElementById("root");
   const grid = document.getElementById("grid");
   const submit = document.getElementById("submit");
+  const counter = document.getElementById("counter");
   let built = false;
   let args = null;
   const cells = {};  // country code -> cell element
@@ -89,6 +101,7 @@
     style.setProperty("--disabled-bg", a.disabled_bg_color);
     style.setProperty("--disabled-text", a.disabled_text_color);
     style.setProperty("--cell-border", a.cell_border_color);
+    style.setProperty("--text", a.text_color);
     style.setProperty("--border", a.border + "px");
     style.setProperty("--highlight-border", a.highlight_border + "px");
     style.setProperty("--scale", a.highlight_scale);
@@ -96,6 +109,7 @@
 
   function updateSubmit() {
     submit.disabled = selected.size !== args.to_find;
+    counter.textContent = `${selected.size} / ${args.to_find}`;
   }
 
   function toggle(code) {
@@ -149,6 +163,7 @@
   // after checking: border color and symbol of each flag (only the frames change)
   function showResults(a) {
     root.classList.add("checked");
+    counter.textContent = `${a.score} / ${a.to_find}`;
     for (const [code, cell] of Object.entries(cells)) {
       const result = a.results[code] || null;
       cell.classList.remove("selected", "correct", "wrong", "missed", "dim");

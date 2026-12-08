@@ -24,6 +24,9 @@ The difficulties are defined in `DIFFICULTIES`, in `flags_game/config.py`.
 Play → difficulty → Multiplayer: enter a nickname, then **Create** a room or **Join** one with its 4-letter code.
 The room uses the difficulty chosen by its creator. When at least 2 players are in the room, the host can start. Everybody sees the same flags;
 after each turn the standings are shown and the host starts the next turn.
+After a game, **Play again** brings the players back to the same room: the host goes straight to the lobby,
+the others to the Join page with the code already written. If the host leaves, one of the players who came back
+becomes the host.
 Rooms live in the memory of the server: they disappear if the app restarts or goes to sleep.
 
 ## Two versions, one game

@@ -300,6 +300,7 @@ def enter_room(code, player_id):
     st.session_state.player_id = player_id
     st.session_state.game = GameSession()
     st.session_state.join_open = False
+    st.session_state.previous_room = (None, None)
     go_to("mp_lobby")
 
 
@@ -350,6 +351,7 @@ def show_mp_menu():
             nickname=st.session_state.nickname,
             max_name_length=MAX_NAME_LENGTH,
             code_length=ROOM_CODE_LENGTH,
+            code=st.session_state.get("previous_room", (None, None))[0] or "",
             accent_color=ACCENT_COLOR,
             accent_hover_color=ACCENT_HOVER_COLOR,
             button_text_color=BUTTON_TEXT_COLOR,
@@ -377,7 +379,11 @@ def handle_room_form(result):
         elif result["action"] == "join":
             st.session_state.join_open = True
         else:  # "continue": join the room with the code
-            enter_room(*store.join_room(result["code"], result["nickname"]))
+            previous_code, previous_player = st.session_state.get("previous_room", (None, None))
+            if result["code"] == previous_code:  # back to the room of the previous game, as the same player
+                enter_room(*store.rejoin(result["code"], previous_player, result["nickname"]))
+            else:
+                enter_room(*store.join_room(result["code"], result["nickname"]))
         st.rerun()
     except RoomError as error:
         st.session_state.room_error = str(error)
@@ -446,6 +452,7 @@ def turn_status():
     if room is None:
         room_lost()
     if room.state == "finished":
+        st.session_state.final_room = room  # the results stay the same even if the room starts a new game
         go_to("mp_recap")
         st.rerun(scope="app")
     if room.turn > game.turn:
@@ -507,18 +514,44 @@ def standings_html(room, me, show_turn=False, reveal=True, show_position=True):
     return f'<table class="standings">{"".join(rows)}</table>'
 
 
+# final standings (saved when the game ended), with Play again and Home
 def show_mp_recap():
-    room = store.view(st.session_state.room_code)
+    room = st.session_state.final_room
     page_title("Results")
-    if room is not None:
-        st.markdown(f'<div class="difficulty-tag">{room.difficulty.upper()}</div>', unsafe_allow_html=True)
-        st.markdown(standings_html(room, st.session_state.player_id), unsafe_allow_html=True)
+    st.markdown(f'<div class="difficulty-tag">{room.difficulty.upper()}</div>', unsafe_allow_html=True)
+    st.markdown(standings_html(room, st.session_state.player_id), unsafe_allow_html=True)
     st.markdown('<div style="height: 1.6rem"></div>', unsafe_allow_html=True)
     with center_column():
+        st.button("Play again", width="stretch", on_click=play_again)
         if st.button("Home", width="stretch"):
             leave_room()
             go_to("menu")
             st.rerun()
+    recap_heartbeat()
+
+
+# while reading the results the player is still in the room (so the host stays the host)
+@st.fragment(run_every=5)
+def recap_heartbeat():
+    store.heartbeat(st.session_state.room_code, st.session_state.player_id)
+
+
+# Play again: the host goes back to the lobby of the same room (and can start a new game);
+# the others go to the Join page with the code of the room already written
+def play_again():
+    code, player_id = st.session_state.room_code, st.session_state.player_id
+    room = store.view(code)
+    if room is not None and room.host_id == player_id:
+        try:
+            enter_room(*store.rejoin(code, player_id, st.session_state.nickname))
+            return
+        except RoomError as error:
+            st.session_state.room_error = str(error)
+    st.session_state.multiplayer = False
+    st.session_state.previous_room = (code, player_id)
+    st.session_state.join_open = True
+    st.session_state.room_error = ""
+    go_to("mp_menu")
 
 
 # ---------- single player and shared screens ----------
@@ -634,8 +667,9 @@ def take_submitted_selection():
     return False
 
 
-# score box and the grid of flags to choose from. The grid (with its Submit button) is handled by the browser:
-# selecting a flag doesn't ask anything to the server, so the grid is never drawn again while choosing
+# the grid of flags to choose from, handled by the browser with the box above it (selected flags while
+# choosing, score after checking) and the Submit button: selecting a flag doesn't ask anything to the server,
+# so the grid is never drawn again while choosing
 def show_flags_grid():
     # less space above, and a grid never taller than the screen, so the Submit button is always visible:
     # the width of the grid is limited by the height of the window (each row is about 0.8 times
@@ -648,16 +682,13 @@ def show_flags_grid():
         "margin: 0 auto; }</style>",
         unsafe_allow_html=True,
     )
-    # the score box stays empty (but keeps its space) until the answer is checked, so the grid doesn't move
-    score = f'<span class="score-box">{game.turn_score} / {settings.num_to_find}</span>' if game.checked else ""
-    st.markdown(f'<div class="score-row">{score}</div>', unsafe_allow_html=True)
-
     with st.container(key="grid-area"):
         flag_grid(
             flags=game.grid_flags,
             columns=settings.grid_columns,
             to_find=settings.num_to_find,
             checked=game.checked,
+            score=game.turn_score,
             results={code: game.result_of(code) for code in game.grid_flags} if game.checked else {},
             symbols={kind: symbol_url(kind) for kind in RESULT_COLORS},
             submit_label="Submit",
@@ -670,6 +701,7 @@ def show_flags_grid():
             disabled_bg_color=DISABLED_BG_COLOR,
             disabled_text_color=DISABLED_TEXT_COLOR,
             cell_border_color=CELL_BORDER_COLOR,
+            text_color=TEXT_COLOR,
             correct_color=CORRECT_COLOR,
             wrong_color=WRONG_COLOR,
             missed_color=MISSED_COLOR,
