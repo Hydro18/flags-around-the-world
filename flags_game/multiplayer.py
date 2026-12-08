@@ -44,6 +44,9 @@ class Room:
     code: str
     host_id: str
     difficulty: str = DEFAULT_DIFFICULTY  # chosen by who creates the room, the same for everybody
+    time_limit: int | None = None  # timed mode: seconds to choose in the grid (None = no timed mode)
+    first_answer_rule: bool = False  # timed mode: after the first answer, the others have FIRST_ANSWER_TIME_S
+    first_submit_time: float | None = None  # when the first player submitted in the current turn
     state: str = "lobby"  # "lobby", "playing" or "finished"
     players: dict = field(default_factory=dict)  # player id -> Player, in order of arrival
     turn: int = 0
@@ -72,6 +75,9 @@ class PlayerView:
 class RoomView:
     code: str
     difficulty: str
+    time_limit: int | None
+    first_answer_rule: bool
+    seconds_since_first_answer: float | None  # None if nobody has submitted in this turn yet
     state: str
     turn: int
     turn_flags: tuple
@@ -163,6 +169,7 @@ class RoomStore:
         return player.id
 
     def _start_turn(self, room):
+        room.first_submit_time = None
         difficulty = DIFFICULTIES[room.difficulty]
         room.previous_flags += room.turn_flags
         room.turn += 1
@@ -201,10 +208,16 @@ class RoomStore:
     # ---------- actions ----------
 
     # create a room with this player as host; returns (room code, player id)
-    def create_room(self, name, difficulty=DEFAULT_DIFFICULTY):
+    def create_room(self, name, difficulty=DEFAULT_DIFFICULTY, time_limit=None, first_answer_rule=False):
         with self._lock:
             self._delete_old_rooms()
-            room = Room(code=self._new_code(), host_id="", difficulty=difficulty)
+            room = Room(
+                code=self._new_code(),
+                host_id="",
+                difficulty=difficulty,
+                time_limit=time_limit,
+                first_answer_rule=bool(time_limit) and first_answer_rule,
+            )
             self._unique_name(room, name)  # checks that the name is not empty
             room.host_id = self._add_player(room, name)
             self._rooms[room.code] = room
@@ -288,6 +301,9 @@ class RoomStore:
             return RoomView(
                 code=room.code,
                 difficulty=room.difficulty,
+                time_limit=room.time_limit,
+                first_answer_rule=room.first_answer_rule,
+                seconds_since_first_answer=None if room.first_submit_time is None else now - room.first_submit_time,
                 state=room.state,
                 turn=room.turn,
                 turn_flags=tuple(room.turn_flags),
@@ -324,6 +340,8 @@ class RoomStore:
             if player_id not in room.submitted:
                 score = count_correct(selected_flags, room.flags_to_find)
                 room.submitted[player_id] = score
+                if room.first_submit_time is None:
+                    room.first_submit_time = time.time()
                 room.players[player_id].turn_scores.append(score)
             room.last_activity = time.time()
             return room.submitted[player_id]

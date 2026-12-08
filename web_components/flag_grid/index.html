@@ -7,7 +7,9 @@
   instant and doesn't ask anything to the server, so the grid is never drawn again while choosing.
   Only Submit sends the selection to python: {action: "submit", selected: [...], id}.
   Above the grid a gray box counts the selected flags; after checking it becomes the orange box
-  with the score. After checking, python sends the results and only the frames above the flags change
+  with the score. In timed mode an orange timer at the top right counts down the seconds to choose:
+  at zero the flags selected so far are submitted. If python sends urgent_left (in multiplayer, another
+  player has already answered) the time left drops to at most that, and the timer turns red and blinks. After checking, python sends the results and only the frames above the flags change
   (border and symbol): the images stay the same elements.
 -->
 <style>
@@ -16,7 +18,16 @@
   #root { padding: 12px 10px 4px; }
   #grid { display: grid; gap: 8px; }
   /* selected flags while choosing (gray), score after checking (orange): same place, so nothing moves */
-  #counter-row { text-align: center; margin-bottom: 14px; }
+  #counter-row { position: relative; text-align: center; margin-bottom: 14px; }
+  #timer {
+    position: absolute; right: 0; top: 0; display: none; font-size: 2rem; font-weight: 800; padding: 0 16px;
+    line-height: 1.4; background: var(--accent); color: var(--button-text); font-variant-numeric: tabular-nums;
+  }
+  #timer.running { display: inline-block; }
+  #timer.urgent { background: var(--wrong); color: #ffffff; animation: blink 0.5s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  .checked #timer { display: none; }
+  .narrow #timer { font-size: 1.5rem; padding: 0 10px; }
   #counter {
     display: inline-block; font-size: 2rem; font-weight: 800; padding: 0 24px; line-height: 1.4;
     background: var(--disabled-bg); color: var(--text);
@@ -24,6 +35,10 @@
   .checked #counter { background: var(--accent); color: var(--button-text); }
   .narrow #counter { font-size: 1.5rem; }
   .narrow #counter-row { margin-bottom: 10px; }
+  /* the digits have no descenders: trim the text to its capital letters so it sits in the middle of the box */
+  @supports (text-box: trim-both cap alphabetic) {
+    #timer, #counter { line-height: 1; text-box: trim-both cap alphabetic; padding-top: 0.34em; padding-bottom: 0.34em; }
+  }
   .cell { position: relative; cursor: pointer; transition: transform 0.12s ease-out, filter 0.25s; }
   .cell img.flag {
     display: block; width: 100%; aspect-ratio: 4 / 3; box-sizing: border-box;
@@ -60,7 +75,7 @@
 </head>
 <body>
 <div id="root">
-  <div id="counter-row"><span id="counter"></span></div>
+  <div id="counter-row"><span id="counter"></span><span id="timer"></span></div>
   <div id="grid"></div>
   <div id="submit-row"><button id="submit">Submit</button></div>
 </div>
@@ -69,6 +84,10 @@
   const grid = document.getElementById("grid");
   const submit = document.getElementById("submit");
   const counter = document.getElementById("counter");
+  const timer = document.getElementById("timer");
+  let deadline = null;  // performance.now() time when the time to choose is over (timed mode)
+  let urgent = false;
+  let submitted = false;
   let built = false;
   let args = null;
   const cells = {};  // country code -> cell element
@@ -102,13 +121,14 @@
     style.setProperty("--disabled-text", a.disabled_text_color);
     style.setProperty("--cell-border", a.cell_border_color);
     style.setProperty("--text", a.text_color);
+    style.setProperty("--wrong", a.wrong_color);
     style.setProperty("--border", a.border + "px");
     style.setProperty("--highlight-border", a.highlight_border + "px");
     style.setProperty("--scale", a.highlight_scale);
   }
 
   function updateSubmit() {
-    submit.disabled = selected.size !== args.to_find;
+    submit.disabled = submitted || selected.size !== args.to_find;
     counter.textContent = `${selected.size} / ${args.to_find}`;
   }
 
@@ -150,14 +170,47 @@
     }
     submit.textContent = a.submit_label;
     submit.addEventListener("click", () => {
-      if (submit.disabled) return;
-      submit.disabled = true;  // only one click
-      send("streamlit:setComponentValue", {
-        value: { action: "submit", selected: [...selected], id: Date.now() + Math.random() },
-        dataType: "json",
-      });
+      if (!submit.disabled) sendSelection();
     });
+    if (a.time_limit && !a.checked) {  // timed mode: the time starts when the grid appears
+      deadline = performance.now() + a.time_limit * 1000;
+      timer.classList.add("running");
+      tick();
+      setInterval(tick, 100);
+    }
     built = true;
+  }
+
+  // sends the selection to python (with Submit, or by itself when the time is over); only once
+  function sendSelection() {
+    if (submitted) return;
+    submitted = true;
+    submit.disabled = true;
+    send("streamlit:setComponentValue", {
+      value: { action: "submit", selected: [...selected], id: Date.now() + Math.random() },
+      dataType: "json",
+    });
+  }
+
+  // timed mode: shows the time left as m:ss and submits when it is over
+  function tick() {
+    if (deadline === null || args.checked) return;
+    const left = Math.max(0, deadline - performance.now());
+    const seconds = Math.ceil(left / 1000);
+    timer.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    if (left <= 0) {
+      deadline = null;
+      sendSelection();
+    }
+  }
+
+  // another player has answered: at most urgent_left seconds left, red blinking timer
+  function startUrgent(secondsLeft) {
+    if (urgent || deadline === null) return;
+    urgent = true;
+    deadline = Math.min(deadline, performance.now() + secondsLeft * 1000);
+    timer.classList.add("urgent");
+    tick();
   }
 
   // after checking: border color and symbol of each flag (only the frames change)
@@ -195,6 +248,7 @@
       showResults(args);
     } else {
       updateSubmit();
+      if (args.urgent_left !== null && args.urgent_left !== undefined) startUrgent(args.urgent_left);
     }
     updateLayout();
   });

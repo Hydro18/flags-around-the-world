@@ -19,6 +19,14 @@ A flag memory minigame inspired by the games of *The Devil's Plan* (season 3).
 
 The difficulties are defined in `DIFFICULTIES`, in `flags_game/config.py`.
 
+### Timed mode (web version)
+
+Above the difficulties, **Timed mode** gives a time limit for choosing the flags in the grid (10–60 seconds).
+The timer is shown at the top right of the grid; when it reaches 0 the selected flags are submitted automatically,
+even if they are fewer than required.
+In multiplayer, **Death countdown** makes the first player who submits start a 10-second
+countdown for all the others (if they have more time left): their timer turns red and blinks.
+
 ## Multiplayer (web version)
 
 Play → difficulty → Multiplayer: enter a nickname, then **Create** a room or **Join** one with its 4-letter code.

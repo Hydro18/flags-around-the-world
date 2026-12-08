@@ -17,7 +17,11 @@ from flags_game.config import (
     COUNTDOWN_STEP_MS,
     DISABLED_BG_COLOR,
     DISABLED_TEXT_COLOR,
+    DEFAULT_TIME_LIMIT_S,
     DIFFICULTIES,
+    FIRST_ANSWER_TIME_S,
+    MAX_TIME_LIMIT_S,
+    MIN_TIME_LIMIT_S,
     DISPLAY_TIME_MS,
     GRID_COUNTDOWN,
     INACTIVE_DOT_COLOR,
@@ -82,6 +86,15 @@ st.markdown(
     div[class*="st-key-icon-"] .stButton button:focus {{ background: transparent; color: {ACCENT_COLOR}; }}
     div[class*="st-key-icon-"] .stButton button:focus:not(:hover) {{ color: {TEXT_COLOR}; }}
     [data-testid="stElementToolbar"] {{ display: none; }}
+    [data-testid="InputInstructions"] {{ display: none; }}
+    /* timed mode settings: same text as the difficulty buttons, bigger switches and +/- */
+    .st-key-time-settings [data-testid="stCheckbox"] p {{ font-size: 1.15rem; font-weight: 700; }}
+    .st-key-time-settings [data-testid="stCheckbox"] label > div:first-of-type {{ zoom: 1.45; margin-right: 0.15rem; }}
+    .st-key-time-settings [data-testid="stTooltipIcon"] svg {{ width: 20px; height: 20px; }}
+    .st-key-time-settings [data-testid="stNumberInputContainer"] {{ height: 3rem; border-radius: 0; }}
+    .st-key-time-settings [data-testid="stNumberInputField"] {{ font-size: 1.15rem; font-weight: 700; padding-left: 1rem; }}
+    .st-key-time-settings [data-testid="stNumberInputContainer"] button {{ width: 3rem; height: 100%; }}
+    .st-key-time-settings [data-testid="stNumberInputContainer"] button svg {{ width: 14px; height: 14px; }}
 
     .center {{ text-align: center; }}
     .game-title {{ text-align: center; font-size: 3.4rem; font-weight: 800; color: {TEXT_COLOR}; margin: 3rem 0 0; }}
@@ -255,11 +268,69 @@ def show_difficulty():
     back_button("difficulty-back", "menu")
     page_title("Difficulty")
     with center_column():
+        show_time_settings()
         for difficulty in DIFFICULTIES:
             if st.button(difficulty, key=f"difficulty-{difficulty}", width="stretch"):
                 st.session_state.difficulty = difficulty
                 go_to("mode")
                 st.rerun()
+
+
+# widgets lose their value when they are not on screen: these keep it in "saved_<key>"
+def restore_widget(key, default):
+    if key not in st.session_state:
+        st.session_state[key] = st.session_state.get(f"saved_{key}", default)
+
+
+def save_widget(key):
+    st.session_state[f"saved_{key}"] = st.session_state[key]
+
+
+# timed mode: on/off, seconds to choose in the grid and (for multiplayer) the "first answer" rule
+def show_time_settings():
+    with st.container(key="time-settings"):
+        restore_widget("timed", False)
+        st.toggle("Timed mode", key="timed", on_change=save_widget, args=("timed",))
+        if st.session_state.timed:
+            restore_widget("time_limit", DEFAULT_TIME_LIMIT_S)
+            st.number_input(
+                "Seconds to choose",
+                min_value=MIN_TIME_LIMIT_S,
+                max_value=MAX_TIME_LIMIT_S,
+                step=5,
+                key="time_limit",
+                on_change=save_widget,
+                args=("time_limit",),
+                label_visibility="collapsed",
+            )
+            restore_widget("first_answer_rule", False)
+            st.toggle(
+                "Death countdown",
+                key="first_answer_rule",
+                on_change=save_widget,
+                args=("first_answer_rule",),
+                help=f"When the first player submits, the others have at most {FIRST_ANSWER_TIME_S} seconds left (multiplayer only).",
+            )
+    st.markdown('<div style="height: 0.6rem"></div>', unsafe_allow_html=True)
+
+
+# seconds to choose in the grid, or None if the timed mode is off
+def chosen_time_limit():
+    return st.session_state.get("saved_time_limit", DEFAULT_TIME_LIMIT_S) if st.session_state.get("saved_timed") else None
+
+
+def chosen_first_answer_rule():
+    return bool(chosen_time_limit()) and st.session_state.get("saved_first_answer_rule", False)
+
+
+# "EASY · 30 S · DEATH COUNTDOWN": the settings of a game, shown under the titles
+def settings_tag(difficulty, time_limit=None, first_answer_rule=False):
+    parts = [difficulty.upper()]
+    if time_limit:
+        parts.append(f"{time_limit} S")
+    if first_answer_rule:
+        parts.append("DEATH COUNTDOWN")
+    return f'<div class="difficulty-tag">{" · ".join(parts)}</div>'
 
 
 # a new single player game
@@ -268,7 +339,7 @@ def show_difficulty():
 def start_single_player():
     st.session_state.game_id = st.session_state.get("game_id", 0) + 1
     st.session_state.multiplayer = False
-    st.session_state.game = GameSession(st.session_state.difficulty)
+    st.session_state.game = GameSession(st.session_state.difficulty, chosen_time_limit())
     next_single_player_turn()
 
 
@@ -280,7 +351,7 @@ def next_single_player_turn():
 def show_mode():
     back_button("mode-back", "difficulty")
     page_title("Play")
-    st.markdown(f'<div class="difficulty-tag">{st.session_state.difficulty.upper()}</div>', unsafe_allow_html=True)
+    st.markdown(settings_tag(st.session_state.difficulty, chosen_time_limit()), unsafe_allow_html=True)
     with center_column():
         st.button("Single player", width="stretch", on_click=start_single_player)
         if st.button("Multiplayer", width="stretch"):
@@ -321,7 +392,8 @@ def current_room():
 
 # start playing the current turn of the room
 def play_room_turn(room):
-    st.session_state.game.difficulty = room.difficulty  # the difficulty of the room, chosen by its creator
+    st.session_state.game.difficulty = room.difficulty  # the settings of the room, chosen by its creator
+    st.session_state.game.time_limit = room.time_limit
     st.session_state.game.load_turn(room.turn, room.turn_flags, room.grid_flags, room.flags_to_find)
     go_to("play")
 
@@ -375,7 +447,11 @@ def handle_room_form(result):
     st.session_state.room_error = ""
     try:
         if result["action"] == "create":
-            enter_room(*store.create_room(result["nickname"], st.session_state.difficulty))
+            enter_room(
+                *store.create_room(
+                    result["nickname"], st.session_state.difficulty, chosen_time_limit(), chosen_first_answer_rule()
+                )
+            )
         elif result["action"] == "join":
             st.session_state.join_open = True
         else:  # "continue": join the room with the code
@@ -419,7 +495,7 @@ def lobby_status():
     count = f"{len(players)} player{'s' if len(players) != 1 else ''}"
     st.markdown(
         f'<div class="room-label">ROOM CODE</div><div class="room-code"><span>{room.code}</span></div>'
-        f'<div class="difficulty-tag">{room.difficulty.upper()}</div>'
+        f"{settings_tag(room.difficulty, room.time_limit, room.first_answer_rule)}"
         f'<div class="player-count">{count}</div><div class="player-list">{names}</div>',
         unsafe_allow_html=True,
     )
@@ -669,8 +745,9 @@ def take_submitted_selection():
 
 # the grid of flags to choose from, handled by the browser with the box above it (selected flags while
 # choosing, score after checking) and the Submit button: selecting a flag doesn't ask anything to the server,
-# so the grid is never drawn again while choosing
-def show_flags_grid():
+# so the grid is never drawn again while choosing. In timed mode the component shows the timer;
+# urgent_left (multiplayer, "first answer" rule): another player has answered, at most these seconds are left
+def show_flags_grid(urgent_left=None):
     # less space above, and a grid never taller than the screen, so the Submit button is always visible:
     # the width of the grid is limited by the height of the window (each row is about 0.8 times
     # as tall as a column is wide, borders and spaces included)
@@ -689,6 +766,8 @@ def show_flags_grid():
             to_find=settings.num_to_find,
             checked=game.checked,
             score=game.turn_score,
+            time_limit=game.time_limit,
+            urgent_left=urgent_left,
             results={code: game.result_of(code) for code in game.grid_flags} if game.checked else {},
             symbols={kind: symbol_url(kind) for kind in RESULT_COLORS},
             submit_label="Submit",
@@ -714,17 +793,30 @@ def show_flags_grid():
 # so they are always on screen; Submit sends the answer to the room
 def show_multiplayer_grid():
     st.markdown("<style>.block-container { max-width: 1180px; }</style>", unsafe_allow_html=True)
+    left, right = st.columns([3, 1.1], gap="large")
+    with left:
+        multiplayer_grid()
+    with right:
+        turn_status()
+
+
+# the grid of a multiplayer turn, updated every second on its own (without drawing the page again, which
+# would make the browser draw the grid again too): this is how the timer learns that another player has
+# answered ("first answer" rule). Submit sends the answer to the room
+@st.fragment(run_every=1)
+def multiplayer_grid():
     if take_submitted_selection():
         try:
             store.submit(st.session_state.room_code, st.session_state.player_id, game.turn, game.selected_flags)
         except RoomError:
             pass  # the turn is over (e.g. this player was too slow and was left behind)
         game.submit()
-    left, right = st.columns([3, 1.1], gap="large")
-    with left:
-        show_flags_grid()
-    with right:
-        turn_status()
+
+    urgent_left = None
+    room = store.view(st.session_state.room_code)
+    if room and room.first_answer_rule and room.seconds_since_first_answer is not None and not game.checked:
+        urgent_left = max(0.0, FIRST_ANSWER_TIME_S - room.seconds_since_first_answer)
+    show_flags_grid(urgent_left)
 
 
 def show_recap():

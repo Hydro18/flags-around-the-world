@@ -4,8 +4,10 @@ from flags_game.rules import choose_grid_flags, choose_turn_flags, count_correct
 
 
 class GameSession:
-    def __init__(self, difficulty=DEFAULT_DIFFICULTY):
+    # time_limit: seconds to choose the flags in the grid (None = no timed mode)
+    def __init__(self, difficulty=DEFAULT_DIFFICULTY, time_limit=None):
         self.difficulty = difficulty
+        self.time_limit = time_limit
         self.turn = 0
         self.total_score = 0
         self.turn_scores = []  # score of each finished turn

@@ -54,6 +54,15 @@ DIFFICULTIES = {
     ]
 }
 DEFAULT_DIFFICULTY = "Easy"
+
+# timed mode (optional): seconds to choose the flags in the grid; when the time is over,
+# the flags selected so far are submitted
+MIN_TIME_LIMIT_S = 10
+MAX_TIME_LIMIT_S = 60
+DEFAULT_TIME_LIMIT_S = 30
+# optional rule of the timed mode, in multiplayer: when the first player submits,
+# the others have at most this many seconds left
+FIRST_ANSWER_TIME_S = 10
 DISPLAY_TIME_MS = 1000  # how long each flag stays on screen
 TURN_COUNTDOWN = 3  # countdown under "Turn X of 3" before the flags
 GRID_COUNTDOWN = 5  # countdown between the last flag and the grid
