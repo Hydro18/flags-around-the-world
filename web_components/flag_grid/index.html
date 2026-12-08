@@ -9,7 +9,8 @@
   Above the grid a gray box counts the selected flags; after checking it becomes the orange box
   with the score. In timed mode an orange timer at the top right counts down the seconds to choose:
   at zero the flags selected so far are submitted. If python sends urgent_left (in multiplayer, another
-  player has already answered) the time left drops to at most that, and the timer turns red and blinks. After checking, python sends the results and only the frames above the flags change
+  player has already answered) the time left drops to at most that. In the last danger_seconds the timer
+  turns red and blinks, and a red neon border blinks around the grid. After checking, python sends the results and only the frames above the flags change
   (border and symbol): the images stay the same elements.
 -->
 <style>
@@ -24,10 +25,20 @@
     line-height: 1.4; background: var(--accent); color: var(--button-text); font-variant-numeric: tabular-nums;
   }
   #timer.running { display: inline-block; }
-  #timer.urgent { background: var(--wrong); color: #ffffff; animation: blink 0.5s steps(1) infinite; }
+  /* last seconds (or another player has answered): red blinking timer and red neon border around the grid */
+  .danger #timer { background: var(--wrong); color: #ffffff; animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0.25; } }
+  #grid-box { position: relative; }
+  #grid-box::before {
+    content: ""; position: absolute; inset: -7px; display: none; pointer-events: none;
+    border: var(--highlight-border) solid var(--wrong);
+    box-shadow: 0 0 18px 2px var(--wrong-glow), inset 0 0 18px 2px var(--wrong-glow);
+    animation: blink 1s steps(1) infinite;
+  }
+  .danger #grid-box::before { display: block; }
+  .narrow #grid-box::before { inset: -4px; box-shadow: 0 0 10px 1px var(--wrong-glow), inset 0 0 10px 1px var(--wrong-glow); }
   .checked #timer { display: none; }
-  .narrow #timer { font-size: 1.5rem; padding: 0 10px; }
+  .narrow #timer { font-size: 1.5rem; padding-left: 10px; padding-right: 10px; }
   #counter {
     display: inline-block; font-size: 2rem; font-weight: 800; padding: 0 24px; line-height: 1.4;
     background: var(--disabled-bg); color: var(--text);
@@ -76,7 +87,7 @@
 <body>
 <div id="root">
   <div id="counter-row"><span id="counter"></span><span id="timer"></span></div>
-  <div id="grid"></div>
+  <div id="grid-box"><div id="grid"></div></div>
   <div id="submit-row"><button id="submit">Submit</button></div>
 </div>
 <script>
@@ -198,13 +209,14 @@
     const left = Math.max(0, deadline - performance.now());
     const seconds = Math.ceil(left / 1000);
     timer.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    root.classList.toggle("danger", left <= args.danger_seconds * 1000);
     if (left <= 0) {
       deadline = null;
       sendSelection();
     }
   }
 
-  // another player has answered: at most urgent_left seconds left, red blinking timer
+  // another player has answered: at most urgent_left seconds left
   function startUrgent(secondsLeft) {
     if (urgent || deadline === null) return;
     urgent = true;
@@ -216,6 +228,7 @@
   // after checking: border color and symbol of each flag (only the frames change)
   function showResults(a) {
     root.classList.add("checked");
+    root.classList.remove("danger");
     counter.textContent = `${a.score} / ${a.to_find}`;
     for (const [code, cell] of Object.entries(cells)) {
       const result = a.results[code] || null;

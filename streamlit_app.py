@@ -768,6 +768,7 @@ def show_flags_grid(urgent_left=None):
             score=game.turn_score,
             time_limit=game.time_limit,
             urgent_left=urgent_left,
+            danger_seconds=FIRST_ANSWER_TIME_S,
             results={code: game.result_of(code) for code in game.grid_flags} if game.checked else {},
             symbols={kind: symbol_url(kind) for kind in RESULT_COLORS},
             submit_label="Submit",

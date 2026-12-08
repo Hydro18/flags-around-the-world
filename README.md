@@ -25,7 +25,8 @@ Above the difficulties, **Timed mode** gives a time limit for choosing the flags
 The timer is shown at the top right of the grid; when it reaches 0 the selected flags are submitted automatically,
 even if they are fewer than required.
 In multiplayer, **Death countdown** makes the first player who submits start a 10-second
-countdown for all the others (if they have more time left): their timer turns red and blinks.
+countdown for all the others (if they have more time left).
+In the last 10 seconds the timer turns red and blinks, and a red neon border blinks around the grid.
 
 ## Multiplayer (web version)
 
