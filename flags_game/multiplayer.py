@@ -8,7 +8,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from flags_game.config import DEFAULT_DIFFICULTY, NUM_TURNS
+from flags_game.config import DEFAULT_DIFFICULTY, DIFFICULTIES, NUM_TURNS
 from flags_game.rules import choose_grid_flags, choose_turn_flags, count_correct
 
 ROOM_CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I and O, easy to confuse with 1 and 0
@@ -155,10 +155,11 @@ class RoomStore:
         return player.id
 
     def _start_turn(self, room):
+        difficulty = DIFFICULTIES[room.difficulty]
         room.previous_flags += room.turn_flags
         room.turn += 1
-        room.turn_flags = choose_turn_flags(room.previous_flags)
-        room.grid_flags, room.flags_to_find = choose_grid_flags(room.turn_flags, room.previous_flags)
+        room.turn_flags = choose_turn_flags(room.previous_flags, difficulty)
+        room.grid_flags, room.flags_to_find = choose_grid_flags(room.turn_flags, room.previous_flags, difficulty)
         room.submitted = {}
 
     def _check_host(self, room, player_id):

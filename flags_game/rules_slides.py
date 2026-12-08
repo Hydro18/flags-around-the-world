@@ -8,12 +8,10 @@ from flags_game.config import (
     ACCENT_COLOR,
     BG_COLOR,
     CORRECT_COLOR,
-    DIFFICULTY_LAPS,
+    DEFAULT_DIFFICULTY,
+    DIFFICULTIES,
     DISPLAY_TIME_MS,
     MISSED_COLOR,
-    NUM_FLAGS_PER_TURN,
-    NUM_GRID_FLAGS,
-    NUM_TO_FIND,
     NUM_TURNS,
     PANEL_COLOR,
     TEXT_COLOR,
@@ -25,13 +23,16 @@ from flags_game.graphics import add_border, add_symbol, get_font, load_flag_imag
 VISUAL_SIZE = (760, 300)
 
 
-# the same example is used in all the slides: the sequence of rule 1 is the one of rule 2,
-# and the results of rule 3 are flags of the grid of rule 2
+# the same example is used in all the slides (a turn of the default difficulty): the sequence of rule 1
+# is the one of rule 2, and the results of rule 3 are flags of the grid of rule 2
 def make_example():
     rng = random.Random(7)  # always the same example
-    sequence = ["it", "jp", "br", "ca", "se", "kr", "mx", "gr", "za", "in", "ar", "tr"][:NUM_FLAGS_PER_TURN]
-    to_find = rng.sample(sequence, NUM_TO_FIND)
-    others = rng.sample(sorted(code for code in countries if code not in sequence), NUM_GRID_FLAGS - NUM_TO_FIND)
+    difficulty = DIFFICULTIES[DEFAULT_DIFFICULTY]
+    sequence = ["it", "jp", "br", "ca", "se", "kr", "mx", "gr", "za", "in", "ar", "tr"][: difficulty.num_flags]
+    to_find = rng.sample(sequence, difficulty.num_to_find)
+    others = rng.sample(
+        sorted(code for code in countries if code not in sequence), difficulty.num_grid_flags - difficulty.num_to_find
+    )
     grid = to_find + others
     rng.shuffle(grid)
     found, missed, wrong = to_find[0], to_find[1], others[0]
@@ -78,8 +79,8 @@ class Canvas:
         self.img.alpha_composite(icon, (self.px(x) - icon.width // 2, self.px(y) - icon.height // 2))
 
 
-# rule 1: the whole sequence of flags, each shown for DISPLAY_TIME_MS, repeated 3, 2 or 1 times
-# depending on the difficulty
+# rule 1: a sequence of flags, each shown for DISPLAY_TIME_MS; below, for each difficulty,
+# how many flags the sequence has and how many times it is shown
 def draw_rule_memorize(scale=1.0):
     canvas = Canvas(scale)
     canvas.panel(20, 40, 740, 150)  # the sequence on a lighter panel, so it reads as one block repeated
@@ -90,13 +91,12 @@ def draw_rule_memorize(scale=1.0):
         x = 30 + step * (i + 0.5)
         canvas.flag(code, (56, 42), x, 82)
         canvas.text(seconds, x, 126, 15, TEXT_COLOR)
-    # how many times the sequence is shown at each difficulty
-    column_width = 220
-    first_x = 380 - column_width * (len(DIFFICULTY_LAPS) - 1) / 2
-    for i, (difficulty, laps) in enumerate(DIFFICULTY_LAPS.items()):
-        x = first_x + i * column_width
-        canvas.text(difficulty.upper(), x, 195, 17, TEXT_COLOR)
-        canvas.text(f"× {laps}", x, 240, 44, ACCENT_COLOR)
+    column_width = 740 / len(DIFFICULTIES)
+    for i, difficulty in enumerate(DIFFICULTIES.values()):
+        x = 10 + column_width * (i + 0.5)
+        canvas.text(difficulty.name.upper(), x, 182, 15, TEXT_COLOR)
+        canvas.text(f"{difficulty.num_flags} flags", x, 218, 22, TEXT_COLOR)
+        canvas.text(f"× {difficulty.laps}", x, 260, 34, ACCENT_COLOR)
     return canvas.img
 
 
@@ -126,24 +126,44 @@ def draw_rule_score(scale=1.0):
 
 
 # (title, text, illustration) of each slide; numbers come from the game settings
+# "Easy, Medium and Hard": names of the difficulties that share the same value
+def _names(names):
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _by_value(value_of):
+    groups = {}
+    for difficulty in DIFFICULTIES.values():
+        groups.setdefault(value_of(difficulty), []).append(difficulty.name)
+    return groups
+
+
 _seconds = f"{DISPLAY_TIME_MS / 1000:g} second" + ("" if DISPLAY_TIME_MS == 1000 else "s")
-_times = {1: "once", 2: "twice"}
-_laps_text = ", ".join(f"{_times.get(laps, f'{laps} times')} on {name}" for name, laps in DIFFICULTY_LAPS.items())
+_find_text = ", ".join(
+    f"{to_find} of {grid} on {_names(names)}"
+    for (to_find, grid), names in _by_value(lambda d: (d.num_to_find, d.num_grid_flags)).items()
+)
+# "15 points on Easy, Medium and Hard, 21 on Expert, 30 on Master"
+_score_text = ", ".join(
+    f"{score}{' points' if i == 0 else ''} on {_names(names)}"
+    for i, (score, names) in enumerate(_by_value(lambda d: d.max_score).items())
+)
+
 RULES = [
     (
         "Memorize",
-        f"{NUM_FLAGS_PER_TURN} flags, {_seconds} each, always in the same order. "
-        f"The sequence is shown {_laps_text}.",
+        f"Flags appear one at a time, {_seconds} each, always in the same order. "
+        "How many flags, and how many times the sequence is shown, depend on the difficulty.",
         draw_rule_memorize,
     ),
     (
         "Find",
-        f"In a grid of {NUM_GRID_FLAGS} flags, find the {NUM_TO_FIND} that were in the sequence.",
+        f"In the grid, find the flags that were in the sequence: {_find_text}.",
         draw_rule_find,
     ),
     (
         "Score",
-        f"1 point for each flag found. {NUM_TURNS} turns, {NUM_TURNS * NUM_TO_FIND} points max.",
+        f"1 point for each flag found. {NUM_TURNS} turns, up to {_score_text}.",
         draw_rule_score,
     ),
 ]

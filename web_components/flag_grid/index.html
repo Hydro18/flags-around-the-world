@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  The grid of flags to choose from, handled in the browser: selecting and deselecting a flag is
+  instant and doesn't ask anything to the server, so the grid is never drawn again while choosing.
+  Only Submit sends the selection to python: {action: "submit", selected: [...], id}.
+  After checking, python sends the results and only the frames above the flags change (border and
+  symbol): the images stay the same elements.
+-->
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  body { font-family: 'Bahnschrift', 'Barlow', sans-serif; }
+  #root { padding: 12px 10px 4px; }
+  #grid { display: grid; gap: 8px; }
+  .cell { position: relative; cursor: pointer; transition: transform 0.12s ease-out, filter 0.25s; }
+  .cell img.flag {
+    display: block; width: 100%; aspect-ratio: 4 / 3; box-sizing: border-box;
+    border: var(--border) solid var(--cell-border);
+  }
+  .frame { position: absolute; inset: 0; box-sizing: border-box; border: var(--border) solid transparent; pointer-events: none; }
+  .frame img {
+    position: absolute; top: 50%; left: 50%; height: 88%; transform: translate(-50%, -50%);
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+  }
+  /* selected flags and results: thick border, colored glass, glow and a bit bigger */
+  .cell.selected, .cell.correct, .cell.wrong, .cell.missed { transform: scale(var(--scale)); z-index: 2; }
+  .cell.selected .frame, .cell.correct .frame, .cell.wrong .frame, .cell.missed .frame { border-width: var(--highlight-border); }
+  .cell.selected .frame { border-color: var(--accent); background: var(--accent-glass); box-shadow: 0 0 18px 2px var(--accent-glow); }
+  .cell.correct .frame { border-color: var(--correct); background: var(--correct-glass); box-shadow: 0 0 18px 2px var(--correct-glow); }
+  .cell.wrong .frame { border-color: var(--wrong); background: var(--wrong-glass); box-shadow: 0 0 18px 2px var(--wrong-glow); }
+  .cell.missed .frame { border-color: var(--missed); background: var(--missed-glass); box-shadow: 0 0 18px 2px var(--missed-glow); }
+  .cell.dim { filter: brightness(0.4) saturate(0.6); }
+  .checked .cell { cursor: default; }
+  #submit-row { display: flex; justify-content: center; padding-top: 18px; }
+  #submit {
+    width: 34%; min-width: 150px; height: 46px; border: none; border-radius: 0; cursor: pointer;
+    font: inherit; font-size: 1.15rem; font-weight: 700; background: var(--accent); color: var(--button-text);
+  }
+  #submit:hover:not(:disabled) { background: var(--accent-hover); }
+  #submit:disabled { background: var(--disabled-bg); color: var(--disabled-text); cursor: default; }
+  .checked #submit-row { display: none; }
+  /* phones */
+  .narrow #grid { gap: 5px; }
+  .narrow { --border: 3px !important; --highlight-border: 5px !important; }
+  .narrow #root { padding: 8px 4px 4px; }
+  .narrow #submit { width: 100%; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="grid"></div>
+  <div id="submit-row"><button id="submit">Submit</button></div>
+</div>
+<script>
+  const root = document.getElementById("root");
+  const grid = document.getElementById("grid");
+  const submit = document.getElementById("submit");
+  let built = false;
+  let args = null;
+  const cells = {};  // country code -> cell element
+  const selected = new Set();
+
+  function send(type, data) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
+  }
+
+  function setHeight() {
+    send("streamlit:setFrameHeight", { height: Math.ceil(root.getBoundingClientRect().height) + 2 });
+  }
+
+  // "#rrggbb" -> "rgba(r, g, b, alpha)"
+  function rgba(color, alpha) {
+    const n = parseInt(color.slice(1), 16);
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+
+  function setColors(a) {
+    const style = document.documentElement.style;
+    const colors = { accent: a.accent_color, correct: a.correct_color, wrong: a.wrong_color, missed: a.missed_color };
+    for (const [name, color] of Object.entries(colors)) {
+      style.setProperty(`--${name}`, color);
+      style.setProperty(`--${name}-glass`, rgba(color, name === "accent" ? 0.18 : 0.28));
+      style.setProperty(`--${name}-glow`, rgba(color, 0.75));
+    }
+    style.setProperty("--accent-hover", a.accent_hover_color);
+    style.setProperty("--button-text", a.button_text_color);
+    style.setProperty("--disabled-bg", a.disabled_bg_color);
+    style.setProperty("--disabled-text", a.disabled_text_color);
+    style.setProperty("--cell-border", a.cell_border_color);
+    style.setProperty("--border", a.border + "px");
+    style.setProperty("--highlight-border", a.highlight_border + "px");
+    style.setProperty("--scale", a.highlight_scale);
+  }
+
+  function updateSubmit() {
+    submit.disabled = selected.size !== args.to_find;
+  }
+
+  function toggle(code) {
+    if (args.checked) return;
+    if (selected.has(code)) {
+      selected.delete(code);
+    } else if (selected.size < args.to_find) {
+      selected.add(code);
+    } else {
+      return;
+    }
+    cells[code].classList.toggle("selected", selected.has(code));
+    updateSubmit();
+  }
+
+  // the flags are files served by streamlit from static/; the address is relative to the app
+  // (the part of this page's address before "/component/")
+  function flagUrl(code) {
+    const base = location.pathname.split("/component/")[0].replace(/\/$/, "");
+    return `${base}/app/static/flags_small/${code}.png`;
+  }
+
+  function build(a) {
+    grid.style.gridTemplateColumns = `repeat(${a.columns}, 1fr)`;
+    for (const code of a.flags) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      const img = document.createElement("img");
+      img.className = "flag";
+      img.src = flagUrl(code);
+      img.addEventListener("load", setHeight);
+      const frame = document.createElement("div");
+      frame.className = "frame";
+      cell.append(img, frame);
+      cell.addEventListener("click", () => toggle(code));
+      grid.appendChild(cell);
+      cells[code] = cell;
+    }
+    submit.textContent = a.submit_label;
+    submit.addEventListener("click", () => {
+      if (submit.disabled) return;
+      submit.disabled = true;  // only one click
+      send("streamlit:setComponentValue", {
+        value: { action: "submit", selected: [...selected], id: Date.now() + Math.random() },
+        dataType: "json",
+      });
+    });
+    built = true;
+  }
+
+  // after checking: border color and symbol of each flag (only the frames change)
+  function showResults(a) {
+    root.classList.add("checked");
+    for (const [code, cell] of Object.entries(cells)) {
+      const result = a.results[code] || null;
+      cell.classList.remove("selected", "correct", "wrong", "missed", "dim");
+      cell.classList.add(result || "dim");
+      const frame = cell.querySelector(".frame");
+      frame.replaceChildren();
+      if (result) {
+        const symbol = document.createElement("img");
+        symbol.src = a.symbols[result];
+        frame.appendChild(symbol);
+      }
+    }
+  }
+
+  // phone layout on small screens (or a very narrow grid); measured again whenever the width changes
+  // (at the start the frame may not have its final width yet)
+  function updateLayout() {
+    const width = window.innerWidth || document.documentElement.clientWidth;
+    if (width > 0) root.classList.toggle("narrow", screen.width < 640 || width < 340);
+    setHeight();
+  }
+
+  window.addEventListener("message", event => {
+    if (event.data.type !== "streamlit:render") return;
+    args = event.data.args;
+    setColors(args);
+    if (!built) build(args);
+    if (args.checked) {
+      showResults(args);
+    } else {
+      updateSubmit();
+    }
+    updateLayout();
+  });
+  window.addEventListener("resize", updateLayout);
+  new ResizeObserver(updateLayout).observe(document.documentElement);
+
+  send("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

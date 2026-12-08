@@ -4,11 +4,20 @@ A flag memory minigame inspired by the games of *The Devil's Plan* (season 3).
 
 ## How to play
 
-1. **Memorize**: 10 flags appear one at a time, 1 second each, always in the same order.
-   The sequence is shown 3 times on **Easy**, twice on **Medium**, once on **Hard**.
-2. **Find**: a grid of 25 flags appears. Only 5 of them were in the sequence: select them and submit.
+1. **Memorize**: flags appear one at a time, 1 second each, always in the same order.
+2. **Find**: a grid appears. Some of its flags were in the sequence: select them and submit.
    The grid is full of traps: flags that look alike, and flags from the previous turns.
-3. **Score**: 1 point for each flag found. 3 turns, 15 points max.
+3. **Score**: 1 point for each flag found, 3 turns.
+
+| Difficulty | Sequence | Shown | To find | Grid | Max score |
+|---|---|---|---|---|---|
+| Easy | 10 flags | 3 times | 5 | 5×5 | 15 |
+| Medium | 10 flags | 2 times | 5 | 5×5 | 15 |
+| Hard | 10 flags | once | 5 | 5×5 | 15 |
+| Expert | 15 flags | 2 times | 7 | 6×5 | 21 |
+| Master | 20 flags | once | 10 | 6×6 | 30 |
+
+The difficulties are defined in `DIFFICULTIES`, in `flags_game/config.py`.
 
 ## Multiplayer (web version)
 
@@ -31,7 +40,7 @@ pip install -r requirements.txt
 ```
 
 The first start prepares what is missing in `data/` and `assets/flags_small/`
-(list of countries, small copies of the flags, similarity data): it takes about half a minute, then it's instant.
+(list of countries, small copies of the flags in `static/flags_small/`, similarity data): it takes about half a minute, then it's instant.
 
 ## Project structure
 
@@ -50,10 +59,12 @@ desktop/             desktop version (tkinter)
   windows.py         Windows details: sharp text, taskbar icon, dark title bar, centering
 streamlit_app.py     web version (Streamlit)
 web_components/      sequence_player: plays the flags of a turn in the browser, with precise timing
+                     flag_grid: the grid of flags to choose from, handled in the browser
                      room_form: multiplayer form (nickname, Create, Join, room code)
 play_desktop.py      starts the desktop version
 tools/               check_similarity.py: prints distances between flags
 assets/              flag images and font
+static/flags_small/  small copies of the flags, served as files by the web version
 data/                countries and similarity data
 .streamlit/          theme of the web version
 ```

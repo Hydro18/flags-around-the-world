@@ -54,7 +54,7 @@ def load_countries():
 
 # create the small copies of the flags that are missing
 def create_small_flags(countries):
-    SMALL_FLAGS_DIR.mkdir(exist_ok=True)
+    SMALL_FLAGS_DIR.mkdir(parents=True, exist_ok=True)
     for c in countries:
         small_path = SMALL_FLAGS_DIR / f"{c}.png"
         if not small_path.exists():

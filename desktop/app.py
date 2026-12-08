@@ -15,13 +15,12 @@ from flags_game.config import (
     CORRECT_COLOR,
     COUNTDOWN_STEP_MS,
     DISABLED_BG_COLOR,
-    DIFFICULTY_LAPS,
+    DIFFICULTIES,
     DISABLED_TEXT_COLOR,
     DISPLAY_TIME_MS,
     GRID_COUNTDOWN,
     INACTIVE_DOT_COLOR,
     MISSED_COLOR,
-    NUM_TO_FIND,
     NUM_TURNS,
     TEXT_COLOR,
     TURN_COUNTDOWN,
@@ -34,8 +33,8 @@ from flags_game.session import GameSession
 # sizes, designed for 100% screen scaling
 WINDOW_SIZE = (1280, 720)
 FLAG_SIZE = (600, 450)  # all flag images are 4:3, so sizes must be 4:3 too
-GRID_FLAG_SIZE = (104, 78)
-GRID_COLUMNS = 5
+# grid flags: smaller when the grid has more rows, so it always fits in the window
+GRID_FLAG_SIZES = {5: (104, 78), 6: (84, 63)}
 SELECTION_BORDER = 7
 SYMBOL_SIZE = 56  # result symbols drawn over the grid flags
 
@@ -156,7 +155,11 @@ def show_recap():
             row=i, column=0, sticky="w", padx=(0, px(60)), pady=px(4)
         )
         tk.Label(
-            recap_rows_frame, text=f"{score} / {NUM_TO_FIND}", font=(font_family, 22, "bold"), fg=TEXT_COLOR, bg=BG_COLOR
+            recap_rows_frame,
+            text=f"{score} / {game.settings.num_to_find}",
+            font=(font_family, 22, "bold"),
+            fg=TEXT_COLOR,
+            bg=BG_COLOR,
         ).grid(row=i, column=1, sticky="e", pady=px(4))
 
     recap_total_label.config(text=f"{game.total_score} / {game.max_score}")
@@ -223,7 +226,8 @@ def get_flag_photo(code):
 # small flag of the grid (loaded only the first time)
 def get_grid_image(code):
     if code not in view.grid_images:
-        view.grid_images[code] = load_flag_image(code, px_size(GRID_FLAG_SIZE))
+        size = GRID_FLAG_SIZES.get(game.settings.grid_rows, GRID_FLAG_SIZES[6])
+        view.grid_images[code] = load_flag_image(code, px_size(size))
     return view.grid_images[code]
 
 
@@ -234,7 +238,7 @@ def show_flag(index, lap):
         flag_label.config(image=get_flag_photo(game.turn_flags[index]))
         flag_label.place(relx=0.5, rely=0.5, anchor="center")
         root.after(DISPLAY_TIME_MS, show_flag, index + 1, lap)
-    elif lap < game.laps:
+    elif lap < game.settings.laps:
         show_flag(0, lap + 1)
     else:
         flag_label.place_forget()
@@ -256,7 +260,8 @@ def show_grid():
         flag.image = photo  # keep a reference, otherwise the image disappears
         flag.pack()
         flag.bind("<Button-1>", lambda event, code=code: on_flag_click(code))
-        cell.grid(row=i // GRID_COLUMNS, column=i % GRID_COLUMNS, padx=px(4), pady=px(4))
+        columns = game.settings.grid_columns
+        cell.grid(row=i // columns, column=i % columns, padx=px(4), pady=px(4))
         view.cells[code] = cell
 
     # the score box stays empty (but keeps its space) until the answer is checked, so the grid doesn't move
@@ -384,7 +389,7 @@ def on_submit():
             flag.image = photo
 
     # the score of the turn appears in the orange box
-    score_label.config(text=f"{game.turn_score} / {NUM_TO_FIND}", bg=ACCENT_COLOR)
+    score_label.config(text=f"{game.turn_score} / {game.settings.num_to_find}", bg=ACCENT_COLOR)
     submit_button.config(text="Results" if game.is_last_turn else "Next turn")
 
 
@@ -420,7 +425,7 @@ make_button(menu_frame, "How to play", on_how_to_play).pack(pady=px(8))
 difficulty_frame = tk.Frame(root, bg=BG_COLOR)
 tk.Label(difficulty_frame, text="Difficulty", font=(font_family, 34, "bold"), fg=TEXT_COLOR, bg=BG_COLOR).pack()
 tk.Frame(difficulty_frame, bg=ACCENT_COLOR, height=px(4), width=px(160)).pack(pady=(px(10), px(30)))
-for difficulty_name in DIFFICULTY_LAPS:
+for difficulty_name in DIFFICULTIES:
     make_button(difficulty_frame, difficulty_name, lambda name=difficulty_name: on_start(name)).pack(pady=px(8))
 difficulty_back_button = make_icon_button(root, "back", 36, show_menu)
 

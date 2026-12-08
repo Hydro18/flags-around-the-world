@@ -17,12 +17,11 @@ from flags_game.config import (
     COUNTDOWN_STEP_MS,
     DISABLED_BG_COLOR,
     DISABLED_TEXT_COLOR,
-    DIFFICULTY_LAPS,
+    DIFFICULTIES,
     DISPLAY_TIME_MS,
     GRID_COUNTDOWN,
     INACTIVE_DOT_COLOR,
     MISSED_COLOR,
-    NUM_TO_FIND,
     NUM_TURNS,
     PANEL_COLOR,
     TEXT_COLOR,
@@ -36,40 +35,20 @@ from flags_game.session import GameSession
 
 # sizes in css pixels; images are drawn IMAGE_SCALE times bigger, so they stay sharp on high resolution screens
 FLAG_SIZE = (600, 450)
-GRID_FLAG_SIZE = (104, 78)
-GRID_COLUMNS = 5
 SELECTION_BORDER = 6  # gray border of every grid flag
 HIGHLIGHT_BORDER = 10  # border of selected flags and of the results
 HIGHLIGHT_SCALE = 1.08  # selected flags and results are drawn a bit bigger
-GRID_VERTICAL_SPACE = 250  # space for score box, Submit and margins: the grid gets the rest of the window height
+GRID_VERTICAL_SPACE = 262  # space for score box, Submit and margins: the grid gets the rest of the window height
 IMAGE_SCALE = 2
 RESULT_COLORS = {"correct": CORRECT_COLOR, "wrong": WRONG_COLOR, "missed": MISSED_COLOR}
 
-
-# "#rrggbb" -> "rgba(r, g, b, alpha)", for the colored glass over the flags
-def rgba(color, alpha):
-    red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
-    return f"rgba({red}, {green}, {blue}, {alpha})"
-
-
-# css of the highlighted frames: thick border, colored glass over the flag and a glow around it
-# (lighter glass for the selection, so the colors of the flag are still easy to see)
-def highlight_css(name, color, glass):
-    return (
-        f".frame.{name} {{ border: {HIGHLIGHT_BORDER}px solid {color}; background: {rgba(color, glass)}; "
-        f"box-shadow: 0 0 18px 2px {rgba(color, 0.75)}; }}"
-    )
-
-
-HIGHLIGHT_CSS = "\n".join(
-    [highlight_css("selected", ACCENT_COLOR, 0.18)]
-    + [highlight_css(name, color, 0.28) for name, color in RESULT_COLORS.items()]
-)
 
 # plays a whole turn (countdown, flags, countdown) in the browser, with precise timing: see its index.html
 sequence_player = components.declare_component(
     "sequence_player", path=str(Path(__file__).parent / "web_components" / "sequence_player")
 )
+# grid of flags to choose from, handled in the browser: see its index.html
+flag_grid = components.declare_component("flag_grid", path=str(Path(__file__).parent / "web_components" / "flag_grid"))
 # multiplayer form (nickname, Create, Join, room code, Continue): see its index.html
 room_form = components.declare_component("room_form", path=str(Path(__file__).parent / "web_components" / "room_form"))
 
@@ -104,39 +83,18 @@ st.markdown(
     div[class*="st-key-icon-"] .stButton button:focus:not(:hover) {{ color: {TEXT_COLOR}; }}
     [data-testid="stElementToolbar"] {{ display: none; }}
 
-    /* grid cells, in three layers: the flag (never changes), the frame above it (border color and
-       result symbol) and an invisible button that covers everything, so clicking the flag selects it */
-    div[class*="st-key-cell-"] {{ position: relative; gap: 0; margin-bottom: 10px; }}
-    /* streamlit gives text a negative bottom margin: without it the cell is exactly as tall as the flag */
-    div[class*="st-key-cell-"] [data-testid="stMarkdownContainer"] {{ margin-bottom: 0; }}
-    div[class*="st-key-cell-"] div[data-testid="stElementContainer"]:has(.frame) {{
-        position: absolute; inset: 0; z-index: 1; width: 100% !important; height: 100% !important; pointer-events: none;
-    }}
-    div[class*="st-key-cell-"] div[data-testid="stElementContainer"]:has(.stButton) {{
-        position: absolute; inset: 0; z-index: 2; width: 100% !important; height: 100% !important;
-    }}
-    div[class*="st-key-cell-"] .stButton, div[class*="st-key-cell-"] .stButton button {{ width: 100%; height: 100%; }}
-    div[class*="st-key-cell-"] .stButton button {{ opacity: 0; cursor: pointer; }}
-    div[class*="st-key-cell-"] .stButton button:disabled {{ cursor: default; }}
-    .grid-flag {{ display: block; width: 100%; box-sizing: border-box; border: {SELECTION_BORDER}px solid {CELL_BORDER_COLOR}; }}
-    .frame {{ position: absolute; inset: 0; box-sizing: border-box; border: {SELECTION_BORDER}px solid transparent; }}
-    .frame img {{
-        position: absolute; top: 50%; left: 50%; height: 88%; transform: translate(-50%, -50%);
-        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
-    }}
-    {HIGHLIGHT_CSS}
-    /* selected flags and results are a bit bigger, above the others; after checking, the flags
-       without a result are darkened, so the results stand out */
-    div[class*="st-key-cell-"] {{ transition: transform 0.12s ease-out, filter 0.25s; }}
-    div[class*="st-key-cell-"]:has(.frame.selected, .frame.correct, .frame.wrong, .frame.missed) {{
-        transform: scale({HIGHLIGHT_SCALE}); z-index: 3;
-    }}
-    div[class*="st-key-cell-"]:has(.frame.dim) {{ filter: brightness(0.4) saturate(0.6); }}
-
     .center {{ text-align: center; }}
     .game-title {{ text-align: center; font-size: 3.4rem; font-weight: 800; color: {TEXT_COLOR}; margin: 3rem 0 0; }}
     .accent-line {{ width: 160px; height: 4px; background: {ACCENT_COLOR}; margin: 12px auto 40px; }}
     .sequence-space {{ height: 2rem; }}
+    .loading {{ display: flex; justify-content: center; padding-top: 30vh; }}
+    .loading div {{
+        width: 56px; height: 56px; box-sizing: border-box; border-radius: 50%;
+        border: 6px solid {CELL_BORDER_COLOR}; border-top-color: {ACCENT_COLOR}; animation: spin 0.8s linear infinite;
+    }}
+    @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
+    /* while the page is being updated streamlit fades it: not for the grid */
+    div.st-key-grid-area [data-stale="true"] {{ opacity: 1 !important; transition: none !important; }}
     .score-box {{
         display: inline-block; background: {ACCENT_COLOR}; color: {BUTTON_TEXT_COLOR};
         font-size: 2rem; font-weight: 800; padding: 0 24px;
@@ -189,11 +147,6 @@ st.markdown(
         .block-container {{ padding: 1.2rem 0.6rem 1rem; }}
         .game-title {{ font-size: 2.3rem; margin-top: 2rem; }}
         .rule-title {{ font-size: 2rem; }}
-        div.st-key-no-wrap-grid div[data-testid="stHorizontalBlock"] {{ gap: 0.3rem; }}
-        div.st-key-no-wrap-grid div[data-testid="stVerticalBlock"] {{ gap: 0.3rem; }}
-        .grid-flag, .frame {{ border-width: 3px; }}
-        .frame.selected, .frame.correct, .frame.wrong, .frame.missed {{ border-width: 5px; }}
-        div[class*="st-key-cell-"] {{ margin-bottom: 0; }}
         .score-box {{ font-size: 1.5rem; }}
         .score-row {{ height: 2.6rem; }}
         div[class*="st-key-icon-"] .stButton button p {{ font-size: 2rem; }}
@@ -226,22 +179,10 @@ def big_flag_url(code):
     return data_url(load_flag_image(code, scaled(FLAG_SIZE)), "WEBP")
 
 
-# flag of the grid, with the gray border of a cell not selected
-@st.cache_data(show_spinner=False, max_entries=500)
-def grid_flag_html(code):
-    return f'<img class="grid-flag" src="{data_url(load_flag_image(code, scaled(GRID_FLAG_SIZE)))}">'
-
-
+# result symbols drawn over the grid flags after checking
 @st.cache_data(show_spinner=False)
 def symbol_url(kind):
     return data_url(make_symbol(kind, 160))
-
-
-# layer above a grid flag. kind: "selected", a result ("correct", "wrong", "missed") with its symbol,
-# "dim" (after checking, flags without a result) or None
-def frame_html(kind=None):
-    symbol_img = f'<img src="{symbol_url(kind)}">' if kind in RESULT_COLORS else ""
-    return f'<div class="frame {kind or ""}">{symbol_img}</div>'
 
 
 @st.cache_data(show_spinner=False)
@@ -314,7 +255,7 @@ def show_difficulty():
     back_button("difficulty-back", "menu")
     page_title("Difficulty")
     with center_column():
-        for difficulty in DIFFICULTY_LAPS:
+        for difficulty in DIFFICULTIES:
             if st.button(difficulty, key=f"difficulty-{difficulty}", width="stretch"):
                 st.session_state.difficulty = difficulty
                 go_to("mode")
@@ -322,11 +263,17 @@ def show_difficulty():
 
 
 # a new single player game
+# (called with on_click: the page changes in the same run, and the turn is prepared by show_play,
+# after the loading icon is on screen)
 def start_single_player():
     st.session_state.game_id = st.session_state.get("game_id", 0) + 1
     st.session_state.multiplayer = False
     st.session_state.game = GameSession(st.session_state.difficulty)
-    st.session_state.game.start_next_turn()
+    next_single_player_turn()
+
+
+def next_single_player_turn():
+    st.session_state.turn_to_prepare = True
     go_to("play")
 
 
@@ -335,9 +282,7 @@ def show_mode():
     page_title("Play")
     st.markdown(f'<div class="difficulty-tag">{st.session_state.difficulty.upper()}</div>', unsafe_allow_html=True)
     with center_column():
-        if st.button("Single player", width="stretch"):
-            start_single_player()
-            st.rerun()
+        st.button("Single player", width="stretch", on_click=start_single_player)
         if st.button("Multiplayer", width="stretch"):
             st.session_state.join_open = False
             st.session_state.room_error = ""
@@ -612,21 +557,41 @@ def show_rules():
     st.markdown(f'<div class="rule-text">{text}</div><div class="dots">{dots}</div>', unsafe_allow_html=True)
 
 
-# the whole turn (countdown, flags shown game.laps times, countdown) is played in the browser by the component;
+# the whole turn (countdown, flags shown as many times as the difficulty says, countdown) is played in the browser by the component;
 # when it has finished it returns True and the grid is shown
-def show_play():
+def show_play(page):
+    preparing = st.session_state.get("turn_to_prepare", False)
+    key = f"sequence-{st.session_state.get('game_id', 0)}-{game.turn}"
+    if not preparing and st.session_state.get(key):  # the browser has already finished playing this turn
+        go_to("grid")
+        st.rerun()
+
+    # choosing the flags and preparing the big images can take a moment:
+    # meanwhile a loading icon replaces the previous screen
+    page.markdown('<div class="loading"><div></div></div>', unsafe_allow_html=True)
+    if preparing:  # single player: choose the flags of the new turn
+        st.session_state.turn_to_prepare = False
+        game.start_next_turn()
+        key = f"sequence-{st.session_state.get('game_id', 0)}-{game.turn}"
+    images = [big_flag_url(code) for code in game.turn_flags]
+
+    with page.container():
+        show_sequence(key, images)
+
+
+def show_sequence(key, images):
     st.markdown('<div class="sequence-space"></div>', unsafe_allow_html=True)
     done = sequence_player(
-        images=[big_flag_url(code) for code in game.turn_flags],
+        images=images,
         title=f"Turn {game.turn} of {NUM_TURNS}",
         turn_countdown=TURN_COUNTDOWN,
         grid_countdown=GRID_COUNTDOWN,
-        laps=game.laps,
+        laps=game.settings.laps,
         display_ms=DISPLAY_TIME_MS,
         step_ms=COUNTDOWN_STEP_MS,
         accent_color=ACCENT_COLOR,
         text_color=TEXT_COLOR,
-        key=f"sequence-{st.session_state.get('game_id', 0)}-{game.turn}",
+        key=key,
         default=False,
     )
     if st.session_state.multiplayer:
@@ -634,9 +599,6 @@ def show_play():
     if done:
         go_to("grid")
         st.rerun()
-    # while the browser plays the flags, prepare the grid images
-    for code in game.grid_flags:
-        grid_flag_html(code)
 
 
 def show_grid():
@@ -644,80 +606,100 @@ def show_grid():
         show_multiplayer_grid()
         return
 
+    if take_submitted_selection():
+        game.submit()
     show_flags_grid()
-    _, center, _ = st.columns([1, 1, 1])
-    with center:
-        if not game.checked:
-            if st.button("Submit", disabled=not game.can_submit, width="stretch"):
-                game.submit()
-                st.rerun()
-        elif st.button("Results" if game.is_last_turn else "Next turn", width="stretch"):
+    if game.checked:
+        _, center, _ = st.columns([1, 1, 1])
+        with center:
             if game.is_last_turn:
-                go_to("recap")
+                st.button("Results", width="stretch", on_click=go_to, args=("recap",))
             else:
-                game.start_next_turn()
-                go_to("play")
-            st.rerun()
+                st.button("Next turn", width="stretch", on_click=next_single_player_turn)
 
 
-# score box and the grid of flags to choose from
+# key of the grid component of the current turn
+def grid_key():
+    return f"grid-{st.session_state.get('game_id', 0)}-{game.turn}"
+
+
+# the selection sent by the Submit of the grid, read before drawing the page, so the results are shown
+# in the same run (starting the run again could make the browser draw the whole grid again).
+# Returns True when the player has just submitted (game.selected_flags is then the selection)
+def take_submitted_selection():
+    value = st.session_state.get(grid_key())
+    if value and value.get("action") == "submit" and not game.checked:
+        game.selected_flags = set(value["selected"][: game.settings.num_to_find])
+        return True
+    return False
+
+
+# score box and the grid of flags to choose from. The grid (with its Submit button) is handled by the browser:
+# selecting a flag doesn't ask anything to the server, so the grid is never drawn again while choosing
 def show_flags_grid():
-    # less space above, and a grid never taller than the screen, so the Submit button is always visible
-    # (the grid is about 0.8 times as tall as it is wide: the width is limited by the height of the window)
+    # less space above, and a grid never taller than the screen, so the Submit button is always visible:
+    # the width of the grid is limited by the height of the window (each row is about 0.8 times
+    # as tall as a column is wide, borders and spaces included)
+    settings = game.settings
+    width_per_height = settings.grid_columns / (settings.grid_rows * 0.8)
     st.markdown(
         "<style>.block-container { padding-top: 1rem; }"
-        f"div.st-key-no-wrap-grid {{ max-width: calc((100vh - {GRID_VERTICAL_SPACE}px) * 1.25); margin: 0 auto; }}"
-        "</style>",
+        f"div.st-key-grid-area {{ max-width: calc((100vh - {GRID_VERTICAL_SPACE}px) * {width_per_height:.3f}); "
+        "margin: 0 auto; }</style>",
         unsafe_allow_html=True,
     )
     # the score box stays empty (but keeps its space) until the answer is checked, so the grid doesn't move
-    score = f'<span class="score-box">{game.turn_score} / {NUM_TO_FIND}</span>' if game.checked else ""
+    score = f'<span class="score-box">{game.turn_score} / {settings.num_to_find}</span>' if game.checked else ""
     st.markdown(f'<div class="score-row">{score}</div>', unsafe_allow_html=True)
 
-    grid = st.container(key="no-wrap-grid")
-    for row_start in range(0, len(game.grid_flags), GRID_COLUMNS):
-        columns = grid.columns(GRID_COLUMNS)
-        for column, code in zip(columns, game.grid_flags[row_start : row_start + GRID_COLUMNS]):
-            with column:
-                # the cell is the same before and after checking: only the frame above the flag changes,
-                # so the flags are not drawn again
-                if game.checked:
-                    frame = frame_html(game.result_of(code) or "dim")
-                else:
-                    frame = frame_html("selected" if code in game.selected_flags else None)
-                with st.container(key=f"cell-{code}"):
-                    st.markdown(grid_flag_html(code), unsafe_allow_html=True)
-                    st.markdown(frame, unsafe_allow_html=True)
-                    if st.button("Select", key=f"select-{code}", disabled=game.checked):
-                        game.toggle(code)
-                        st.rerun()
+    with st.container(key="grid-area"):
+        flag_grid(
+            flags=game.grid_flags,
+            columns=settings.grid_columns,
+            to_find=settings.num_to_find,
+            checked=game.checked,
+            results={code: game.result_of(code) for code in game.grid_flags} if game.checked else {},
+            symbols={kind: symbol_url(kind) for kind in RESULT_COLORS},
+            submit_label="Submit",
+            border=SELECTION_BORDER,
+            highlight_border=HIGHLIGHT_BORDER,
+            highlight_scale=HIGHLIGHT_SCALE,
+            accent_color=ACCENT_COLOR,
+            accent_hover_color=ACCENT_HOVER_COLOR,
+            button_text_color=BUTTON_TEXT_COLOR,
+            disabled_bg_color=DISABLED_BG_COLOR,
+            disabled_text_color=DISABLED_TEXT_COLOR,
+            cell_border_color=CELL_BORDER_COLOR,
+            correct_color=CORRECT_COLOR,
+            wrong_color=WRONG_COLOR,
+            missed_color=MISSED_COLOR,
+            key=grid_key(),
+            default=None,
+        )
 
 
 # multiplayer: the grid on the left and the standings of the turn on the right (below it on phones),
 # so they are always on screen; Submit sends the answer to the room
 def show_multiplayer_grid():
     st.markdown("<style>.block-container { max-width: 1180px; }</style>", unsafe_allow_html=True)
+    if take_submitted_selection():
+        try:
+            store.submit(st.session_state.room_code, st.session_state.player_id, game.turn, game.selected_flags)
+        except RoomError:
+            pass  # the turn is over (e.g. this player was too slow and was left behind)
+        game.submit()
     left, right = st.columns([3, 1.1], gap="large")
     with left:
         show_flags_grid()
-        if not game.checked:
-            _, center, _ = st.columns([1, 1, 1])
-            with center:
-                if st.button("Submit", disabled=not game.can_submit, width="stretch"):
-                    try:
-                        store.submit(
-                            st.session_state.room_code, st.session_state.player_id, game.turn, game.selected_flags
-                        )
-                    except RoomError:
-                        pass  # the turn is over (e.g. this player was too slow and was left behind)
-                    game.submit()
-                    st.rerun()
     with right:
         turn_status()
 
 
 def show_recap():
-    rows = "".join(f"<tr><td>Turn {i + 1}</td><td>{score} / {NUM_TO_FIND}</td></tr>" for i, score in enumerate(game.turn_scores))
+    rows = "".join(
+        f"<tr><td>Turn {i + 1}</td><td>{score} / {game.settings.num_to_find}</td></tr>"
+        for i, score in enumerate(game.turn_scores)
+    )
     st.markdown(
         '<div class="game-title" style="font-size: 2.8rem">Results</div>'
         '<div class="accent-line" style="margin-bottom: 30px"></div>'
@@ -739,7 +721,6 @@ SCREENS = {
     "difficulty": show_difficulty,
     "mode": show_mode,
     "rules": show_rules,
-    "play": show_play,
     "grid": show_grid,
     "recap": show_recap,
     "mp_menu": show_mp_menu,
@@ -747,5 +728,8 @@ SCREENS = {
     "mp_recap": show_mp_recap,
 }
 page = st.empty()
-with page.container():
-    SCREENS[st.session_state.screen]()
+if st.session_state.screen == "play":
+    show_play(page)
+else:
+    with page.container():
+        SCREENS[st.session_state.screen]()

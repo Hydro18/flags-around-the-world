@@ -1,11 +1,14 @@
 # settings shared by the desktop and the web version: paths, game rules and colors
+from dataclasses import dataclass
 from pathlib import Path
 
 # ---------- paths (absolute, so the game works from any folder) ----------
 ROOT_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = ROOT_DIR / "assets"
 FLAGS_DIR = ASSETS_DIR / "flags"  # 4:3 png from github.com/lipis/flag-icons (MIT license)
-SMALL_FLAGS_DIR = ASSETS_DIR / "flags_small"  # smaller copies, much faster to open
+# smaller copies, much faster to open; in static/ so the web version can serve them as files
+# (the browser downloads each one once and then keeps it)
+SMALL_FLAGS_DIR = ROOT_DIR / "static" / "flags_small"
 FONT_PATH = ASSETS_DIR / "fonts" / "DejaVuSans-Bold.ttf"
 DATA_DIR = ROOT_DIR / "data"
 COUNTRIES_FILE = DATA_DIR / "countries.json"
@@ -17,17 +20,45 @@ COLOR_GRID_SIZE = (6, 4)  # size of the color grid used to compare flags
 
 # ---------- game rules ----------
 NUM_TURNS = 3
-NUM_FLAGS_PER_TURN = 10  # flags to memorize in each turn
-# difficulty -> how many times the flags of a turn are shown (always in the same order)
-DIFFICULTY_LAPS = {"Easy": 3, "Medium": 2, "Hard": 1}
+
+
+# what changes with the difficulty
+@dataclass(frozen=True)
+class Difficulty:
+    name: str
+    num_flags: int  # flags to memorize in each turn
+    laps: int  # how many times the flags of a turn are shown (always in the same order)
+    num_to_find: int  # flags of the turn hidden in the grid
+    grid_columns: int
+    grid_rows: int
+
+    @property
+    def num_grid_flags(self):
+        return self.grid_columns * self.grid_rows
+
+    @property
+    def max_score(self):
+        return NUM_TURNS * self.num_to_find
+
+
+# from the easiest to the hardest: the first three change how many times the sequence is shown,
+# the last two make the sequence longer (and the grid bigger)
+DIFFICULTIES = {
+    d.name: d
+    for d in [
+        Difficulty("Easy", num_flags=10, laps=3, num_to_find=5, grid_columns=5, grid_rows=5),
+        Difficulty("Medium", num_flags=10, laps=2, num_to_find=5, grid_columns=5, grid_rows=5),
+        Difficulty("Hard", num_flags=10, laps=1, num_to_find=5, grid_columns=5, grid_rows=5),
+        Difficulty("Expert", num_flags=15, laps=2, num_to_find=7, grid_columns=6, grid_rows=5),
+        Difficulty("Master", num_flags=20, laps=1, num_to_find=10, grid_columns=6, grid_rows=6),
+    ]
+}
 DEFAULT_DIFFICULTY = "Easy"
 DISPLAY_TIME_MS = 1000  # how long each flag stays on screen
 TURN_COUNTDOWN = 3  # countdown under "Turn X of 3" before the flags
 GRID_COUNTDOWN = 5  # countdown between the last flag and the grid
 COUNTDOWN_STEP_MS = 1000
 
-NUM_GRID_FLAGS = 25  # flags in the final grid of each turn
-NUM_TO_FIND = 5  # flags in the grid that were shown in the current turn
 PREVIOUS_FLAGS_IN_GRID = 2  # flags of previous turns put in the grid on purpose, to make it harder
 SIMILAR_PER_FLAG = 2  # distractors similar to each flag to find (the others are random)
 SIMILAR_POOL = 6  # similar distractors are picked at random among the closest SIMILAR_POOL flags

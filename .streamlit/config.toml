@@ -5,6 +5,10 @@ backgroundColor = "#121212"
 secondaryBackgroundColor = "#1c1c1c"
 textColor = "#e6e6e6"
 
+[server]
+# serves the files in static/ (the small flags of the grid) at app/static/...
+enableStaticServing = true
+
 [client]
 toolbarMode = "minimal"
 
